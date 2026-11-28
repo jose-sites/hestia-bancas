@@ -1,5 +1,5 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot } from './engine.js';
+import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot, wheelTarget } from './engine.js';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -33,6 +33,11 @@ let audio;
 let sound = !demo && obs && new URLSearchParams(location.search).get('som') === '1';
 let toastTimer;
 let currentRoute;
+let wheelRevealUntil = 0;
+let revealSpinKey;
+let historyQuery = '';
+let historyFilter = 'all';
+let historyLimit = 20;
 
 document.body.classList.toggle('obs', obs);
 $('mode-label').textContent = demo ? 'Demonstração · Dados de exemplo' : 'Participação gratuita';
@@ -138,7 +143,7 @@ async function perform(action, trigger) {
       renderRoute();
       $('stage').scrollIntoView({ behavior: reduced.matches ? 'auto' : 'smooth', block: 'nearest' });
     }
-    if (action.type === 'join') toast('Seu nome entrou na rodada!');
+    if (action.type === 'join') toast(next.round?.queuePosition ? 'Você entrou na fila de reserva!' : 'Seu nome entrou na rodada!');
     if (action.type === 'claim') toast('Presença confirmada. Aguarde a roleta dos prêmios!');
   } catch (error) {
     if (!$('private-panel').hidden) $('panel-error').textContent = error.message;
@@ -216,13 +221,22 @@ function renderRound() {
   $('round-status').textContent = windowError || (r ? labels[r.phase] : 'Aguardando a próxima rodada');
   $('round-title').textContent = r?.title || 'Sorteio da live';
   $('round-meta').textContent = r ? `${r.count} ${r.count === 1 ? 'participante' : 'participantes'}` : 'Inscrições liberadas pelo apresentador.';
+  const goal = data?.settings?.goal || 0;
+  $('goal').hidden = !goal;
+  $('goal-progress').hidden = !goal;
+  if (goal) {
+    $('goal').textContent = `Meta da live: ${r?.count || 0} / ${goal} participantes`;
+    $('goal-progress').value = Math.min(r?.count || 0, goal);
+    $('goal-progress').max = goal;
+  }
   $('countdown').textContent = r?.phase === 'open' ? time(r.endAt) : r?.phase === 'claim' ? time(r.claimAt) : '';
   const canClaim = r?.canClaim && time(r.claimAt) !== '00:00';
-  $('join').textContent = canClaim ? 'Estou aqui!' : r?.joined ? 'Participação confirmada' : 'Participar da rodada';
+  $('join').textContent = canClaim ? 'Estou aqui!' : r?.queuePosition ? `Fila de reserva · posição ${r.queuePosition}` : r?.joined ? 'Participação confirmada' : 'Participar da rodada';
   $('join').hidden = !viewer;
   $('join-note').hidden = !viewer;
-  $('join').disabled = Boolean(windowError || (!canClaim && (r?.phase !== 'open' || r.joined || time(r.endAt) === '00:00')));
-  $('join-note').textContent = canClaim ? 'Confirme sua presença para liberar a roleta dos prêmios.' : 'Uma participação gratuita por conta.';
+  $('join').disabled = Boolean(windowError || (!canClaim && (r?.phase !== 'open' || r.joined || r.queuePosition || time(r.endAt) === '00:00')));
+  $('leave').hidden = !viewer || r?.phase !== 'open' || !(r?.joined || r?.queuePosition);
+  $('join-note').textContent = canClaim ? 'Confirme sua presença para liberar a roleta dos prêmios.' : `Uma participação gratuita por conta.${r?.waitingCount ? ` ${r.waitingCount} na reserva.` : ''}`;
   $('auth').textContent = viewer ? (demo ? 'Sair do teste' : 'Sair da Twitch') : (demo ? 'Usar perfil de teste' : 'Entrar com Twitch');
   $('welcome').hidden = viewer;
   $('hero-auth-label').textContent = demo ? 'Usar perfil de teste' : 'Entrar com Twitch';
@@ -246,12 +260,10 @@ function draw(segments) {
   const radius = size / 2;
   const width = segments.reduce((sum, p) => sum + (p.weight || 1), 0);
   let angle = -Math.PI / 2;
-  const angles = [];
   context.clearRect(0, 0, size, size);
   segments.forEach((entry, index) => {
     const arc = TAU * (entry.weight || 1) / width;
     const mid = angle + arc / 2;
-    angles.push(mid);
     context.beginPath();
     context.moveTo(radius, radius);
     context.arc(radius, radius, radius, angle, angle + arc);
@@ -277,7 +289,6 @@ function draw(segments) {
     }
     angle += arc;
   });
-  return angles;
 }
 
 function tickSound() {
@@ -296,49 +307,77 @@ function tickSound() {
   } catch { /* Audio is optional. */ }
 }
 
+function victorySound() {
+  if (!sound) return;
+  try {
+    audio ||= new AudioContext();
+    for (const [delay, frequency] of [[0, 523], [.14, 659], [.29, 784]]) {
+      const voice = audio.createOscillator();
+      const volume = audio.createGain();
+      voice.frequency.value = frequency;
+      volume.gain.setValueAtTime(.045, audio.currentTime + delay);
+      volume.gain.exponentialRampToValueAtTime(.001, audio.currentTime + delay + .24);
+      voice.connect(volume).connect(audio.destination);
+      voice.start(audio.currentTime + delay);
+      voice.stop(audio.currentTime + delay + .25);
+    }
+  } catch { /* Som opcional. */ }
+}
+
 function wheel(segments, spin) {
   const key = JSON.stringify([segments, spin?.start, spin?.index]);
-  if (key === wheelVersion) return;
+  if (key === wheelVersion) return Date.now() < wheelRevealUntil;
   wheelVersion = key;
   cancelAnimationFrame(wheelFrame);
   const entries = segments.length ? segments : Array.from({ length: 8 }, () => ({}));
-  const angles = draw(entries);
-  const target = spin?.index !== undefined ? ((-Math.PI / 2 - angles[spin.index]) % TAU + TAU) % TAU : .22;
+  draw(entries);
+  const target = spin?.index !== undefined ? wheelTarget(entries, spin.index) : .22;
   if (!spin) {
     canvas.style.transform = `rotate(${target}rad)`;
     canvas.dataset.angle = String(target);
     previousSpinStart = undefined;
-    return;
+    wheelRevealUntil = 0;
+    return false;
   }
   const finishing = spin.index !== undefined;
   const wasSpinning = previousSpinStart === spin.start;
   const replayOnObs = finishing && obs && !wasSpinning && Date.now() - (spin.start - offset) < 12000;
   previousSpinStart = spin.start;
   const starting = wasSpinning ? Number(canvas.dataset.angle) || 0 : .22;
-  const clock = finishing ? Date.now() : spin.start - offset;
-  const duration = finishing ? (replayOnObs ? SPIN_MS : wasSpinning ? 600 : 0) : SPIN_MS;
+  const clock = Date.now();
+  const duration = finishing ? (replayOnObs ? SPIN_MS : wasSpinning ? 1900 : 0) : 0;
   const distance = ((target - starting) % TAU + TAU) % TAU;
-  const travel = finishing && !replayOnObs ? distance : TAU * 5 + distance;
+  const travel = finishing ? TAU * (replayOnObs ? 5 : wasSpinning ? 2 : 0) + distance : 0;
   const animateWheel = obs || !reduced.matches;
+  if (finishing && duration && animateWheel) {
+    wheelRevealUntil = clock + duration;
+    revealSpinKey = String(spin.start);
+    setTimeout(() => { if (revealSpinKey === String(spin.start)) renderStage(); }, duration + 50);
+  } else wheelRevealUntil = 0;
   let lastTick = -1;
   function animate() {
-    const progress = duration ? Math.min(1, Math.max(0, (Date.now() - clock) / duration)) : 1;
-    const angle = (starting + travel * (1 - (1 - progress) ** 3)) % TAU;
+    const elapsed = Date.now() - clock;
+    const progress = duration ? Math.min(1, Math.max(0, elapsed / duration)) : 1;
+    const distanceTravelled = finishing ? travel * (1 - (1 - progress) ** 3) :
+      Math.max(0, Date.now() - (spin.start - offset)) * TAU * 3 / SPIN_MS;
+    const angle = (starting + distanceTravelled) % TAU;
     const visible = animateWheel ? angle : target;
     canvas.style.transform = `rotate(${visible}rad)`;
     canvas.dataset.angle = String(visible);
-    const tick = Math.floor((starting + travel * (1 - (1 - progress) ** 3)) * entries.length / TAU);
+    const tick = Math.floor((starting + distanceTravelled) * entries.length / TAU);
     if (lastTick >= 0 && tick !== lastTick && progress > .05) tickSound();
     lastTick = tick;
-    if (progress < 1 && animateWheel) wheelFrame = requestAnimationFrame(animate);
+    if ((!finishing || progress < 1) && animateWheel) wheelFrame = requestAnimationFrame(animate);
   }
   animate();
+  return Date.now() < wheelRevealUntil;
 }
 
 function celebrate(result) {
   if (celebrated === result.id) return;
   celebrated = result.id;
   if (reduced.matches || result.revealAt < initializedAt - 500) return;
+  victorySound();
   const confetti = $('confetti');
   confetti.replaceChildren(...Array.from({ length: 30 }, (_, i) => {
     const piece = create('i');
@@ -354,7 +393,7 @@ function renderStage() {
   const showPrizes = ['prizeReady', 'prizeSpin', 'done'].includes(phase);
   const spin = (!showPrizes && round?.spin?.stage === 'people') || (showPrizes && round?.spin?.stage === 'prize') ? round.spin : null;
   const publicPrizes = data?.prizes.filter(p => p.stock > 0).map(p => ({ id: p.id, name: p.mystery ? 'Prêmio misterioso' : p.name, weight: p.weight })) || [];
-  wheel(spin?.entries || (showPrizes ? publicPrizes : round?.roster.slice(0, 10)) || [], spin);
+  const revealing = wheel(spin?.entries || (showPrizes ? publicPrizes : round?.roster.slice(0, 10)) || [], spin);
   $('wheel').setAttribute('aria-label', showPrizes ? 'Roleta dos prêmios' : 'Roleta dos participantes');
   $('people-step').classList.toggle('current', !showPrizes);
   $('prize-step').classList.toggle('current', showPrizes);
@@ -362,10 +401,10 @@ function renderStage() {
     open: ['As inscrições estão abertas', 'Participe para colocar seu nome na roleta.'],
     closed: ['Tudo pronto para girar', 'O sorteio inclui todos os inscritos.'],
     peopleSpin: ['Quem vai ganhar?', 'Sorteando um participante…'],
-    claim: [round?.winner?.name, 'Aguardando a confirmação de presença.'],
+    claim: [round?.winner?.name, `Confirmação de presença: ${time(round?.claimAt)} restantes.`],
     prizeReady: [round?.winner?.name, 'Presença confirmada. É hora de girar os prêmios!'],
     prizeSpin: [round?.winner?.name, 'Qual prêmio vai levar?'],
-    done: round?.result?.cancelled ? ['Prêmio cancelado', 'O resultado permanece no histórico.'] : [round?.result?.prize, `${round?.winner?.name} ganhou!`],
+    done: revealing ? [round?.winner?.name, 'Finalizando a roleta dos prêmios…'] : round?.result?.cancelled ? ['Prêmio cancelado', 'O resultado permanece no histórico.'] : [round?.result?.prize, `${round?.winner?.name} ganhou!`],
     finished: ['Lista encerrada', 'Abra uma nova rodada para receber participantes.'],
     cancelled: ['Rodada cancelada', 'Aguarde a próxima rodada.'],
   };
@@ -380,12 +419,13 @@ function renderStage() {
     }
   }
   $('stage-note').textContent = note;
-  if (round?.result) celebrate(round.result);
+  if (round?.result && !revealing) celebrate(round.result);
 }
 
 let publicVersion;
 function renderPublic() {
-  const key = JSON.stringify([data?.prizes, data?.history]);
+  document.body.dataset.theme = data?.settings?.theme || 'neon';
+  const key = JSON.stringify([data?.prizes, data?.history, historyQuery, historyFilter, historyLimit]);
   if (key === publicVersion) return;
   publicVersion = key;
   const prizes = data?.prizes.filter(p => p.stock > 0) || [];
@@ -399,16 +439,23 @@ function renderPublic() {
     card.append(title, create('span', `${prize.stock} em estoque · ${chance}`, 'muted'));
     return card;
   }) : [create('div', 'Os prêmios da próxima rodada aparecem aqui.', 'empty muted')]));
-  const winners = data?.history.slice(0, 12) || [];
+  const matching = (data?.history || []).filter(entry => {
+    const state = entry.cancelled ? 'cancelled' : entry.delivered ? 'delivered' : 'pending';
+    return (historyFilter === 'all' || historyFilter === state) &&
+      `${entry.person.name} ${entry.prize}`.toLocaleLowerCase('pt-BR').includes(historyQuery.toLocaleLowerCase('pt-BR'));
+  });
+  const winners = matching.slice(0, historyLimit);
+  $('history-more').hidden = matching.length <= historyLimit;
   $('history-list').replaceChildren(...(winners.length ? winners.map(entry => {
     const row = create('article', undefined, 'history-row');
     const person = create('div', undefined, 'person');
     const info = create('div');
     info.append(create('strong', entry.person.name), create('span', entry.prize, 'muted'));
+    if (entry.cancelled && entry.reason) info.append(create('small', `Motivo: ${entry.reason}`, 'muted'));
     person.append(avatar(entry.person), info);
     row.append(person, create('span', entry.cancelled ? 'Cancelado' : entry.delivered ? 'Entregue' : 'Entrega pendente', 'delivery' + (entry.delivered ? ' done' : '')));
     return row;
-  }) : [create('div', 'Os vencedores aparecem aqui depois do primeiro sorteio.', 'empty muted')]));
+  }) : [create('div', matching.length ? 'Nenhum resultado nesta página.' : 'Nenhum sorteio corresponde à busca.', 'empty muted')]));
 }
 
 function controlBox(title) {
@@ -444,7 +491,7 @@ function renderPanel() {
   const round = data?.round;
   const prizes = data?.prizes || [];
   const afterClaim = round?.phase === 'claim' && time(round.claimAt) === '00:00';
-  const key = JSON.stringify([round?.phase, round?.id, round?.roster, round?.remaining, afterClaim, prizes, data?.history]);
+  const key = JSON.stringify([round?.phase, round?.id, round?.roster, round?.remaining, round?.waitingCount, afterClaim, prizes, data?.history, data?.settings]);
   if (key === panelVersion) return;
   panelVersion = key;
   const roundBox = controlBox('Rodada');
@@ -478,10 +525,15 @@ function renderPanel() {
       const details = create('details');
       details.append(create('summary', 'Ver participantes'));
       const list = create('ul', undefined, 'roster');
-      list.append(...round.roster.map(p => create('li', p.name)));
+      list.append(...round.roster.map(p => {
+        const row = create('li', p.name);
+        if (['open', 'closed'].includes(round.phase) && p.id) row.append(run('Retirar', { type: 'removePerson', id: p.id }, 'quiet danger'));
+        return row;
+      }));
       details.append(list);
       roundBox.append(details);
     }
+    if (round.waitingCount) roundBox.append(create('p', `${round.waitingCount} conta(s) na fila de reserva. Uma vaga liberada durante as inscrições chama a próxima conta.`, 'muted note'));
   }
 
   const prizeBox = controlBox('Prêmios');
@@ -519,7 +571,35 @@ function renderPanel() {
   obsActions.append(openOverlay, copy);
   obsBox.append(obsActions, create('p', demo ? 'No teste, use outra aba deste navegador. Ao vivo, a tela do OBS usa a lista compartilhada.' : 'Cole o link em uma fonte Navegador do OBS.', 'muted note'));
 
-  const sections = [roundBox, prizeBox, obsBox];
+  const settingsBox = controlBox('Meta e aparência');
+  const settingsForm = create('form', undefined, 'controls');
+  field(settingsForm, 'Meta de participantes (0 desliga)', 'goal', { type: 'number', min: 0, max: 1500, value: data?.settings?.goal || 0 });
+  const themeLabel = create('label', 'Tema da live');
+  const themeSelect = create('select');
+  themeSelect.name = 'theme';
+  for (const [value, label] of [['neon', 'Neon roxo'], ['aurora', 'Aurora ciano'], ['gold', 'Noite dourada']]) {
+    const option = create('option', label); option.value = value; themeSelect.append(option);
+  }
+  themeSelect.value = data?.settings?.theme || 'neon';
+  themeLabel.append(themeSelect); settingsForm.append(themeLabel);
+  bindForm(settingsForm, 'settings', 'Salvar aparência');
+  settingsBox.append(settingsForm);
+  const sections = [roundBox, prizeBox, obsBox, settingsBox];
+  const entries = data?.history || [];
+  const stats = controlBox('Números da live');
+  const valid = entries.filter(h => !h.cancelled);
+  const pending = valid.filter(h => !h.delivered);
+  const unique = new Set(valid.map(h => h.person.name.toLocaleLowerCase('pt-BR'))).size;
+  stats.append(create('div', `${entries.length} sorteios · ${unique} vencedores · ${pending.length} entregas pendentes · ${entries.length - valid.length} cancelados`, 'stats'));
+  stats.append(create('p', 'Os números consideram os últimos 200 resultados salvos.', 'muted note'));
+  stats.append(button('Baixar histórico CSV', () => {
+    const safe = value => `"${String(value ?? '').replaceAll('"', '""').replace(/^[=+@\-\t\r]/, "'$&")}"`;
+    const rows = [['Data', 'Vencedor', 'Prêmio', 'Situação', 'Motivo'], ...entries.map(h => [new Date(h.revealAt).toLocaleString('pt-BR'), h.person.name, h.prize, h.cancelled ? 'Cancelado' : h.delivered ? 'Entregue' : 'Pendente', h.reason || ''])];
+    const blob = new Blob(['\ufeff' + rows.map(row => row.map(safe).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const link = create('a'); link.href = URL.createObjectURL(blob); link.download = 'hestia-bancas-historico.csv'; link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }, 'quiet'));
+  sections.push(stats);
   const deliveries = data?.history.slice(0, 20) || [];
   if (deliveries.length) {
     const deliveryBox = controlBox('Entregas e resultados');
@@ -531,7 +611,8 @@ function renderPanel() {
       if (!h.delivered && !h.cancelled) {
         controls.append(run('Marcar entregue', { type: 'deliver', id: h.id }, 'quiet'));
         controls.append(button('Cancelar prêmio', event => {
-          if (confirm(`Cancelar o prêmio de ${h.person.name}? O histórico mostrará o cancelamento.`)) perform({ type: 'cancelDelivery', id: h.id }, event.currentTarget);
+          const reason = prompt(`Motivo para cancelar o prêmio de ${h.person.name}:`);
+          if (reason !== null) perform({ type: 'cancelDelivery', id: h.id, reason }, event.currentTarget);
         }, 'quiet danger'));
       }
       row.append(controls);
@@ -610,9 +691,13 @@ $('join').addEventListener('click', event => {
   if (!(demo ? demoProfile : data?.viewer)) return login();
   perform({ type: data.round?.canClaim ? 'claim' : 'join' }, event.currentTarget);
 });
+$('leave').addEventListener('click', event => perform({ type: 'leave' }, event.currentTarget));
+$('history-search').addEventListener('input', event => { historyQuery = event.target.value.trim(); historyLimit = 20; renderPublic(); });
+$('history-filter').addEventListener('change', event => { historyFilter = event.target.value; historyLimit = 20; renderPublic(); });
+$('history-more').addEventListener('click', () => { historyLimit += 20; renderPublic(); });
 addEventListener('hashchange', render);
 if (demo) addEventListener('storage', event => { if (event.key === demoKey) refresh(); });
 updateTab();
 authReturn().then(refresh);
 if (demo || api) setInterval(refresh, demo ? 500 : obs ? 2000 : 3500);
-setInterval(() => { if (data) { renderRound(); renderPanel(); } }, 500);
+setInterval(() => { if (data) { renderRound(); if (data.round?.phase === 'claim') renderStage(); renderPanel(); } }, 500);

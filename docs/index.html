@@ -40,7 +40,9 @@
           <div class="round-info"><span id="round-status" class="status">Carregando rodada…</span><span id="countdown" class="timer"></span></div>
           <strong id="round-title">Sorteio da live</strong>
           <span id="round-meta" class="muted"></span>
+          <div id="goal" class="goal" hidden></div><progress id="goal-progress" hidden></progress>
           <button id="join" type="button" class="button primary" disabled hidden>Participar da rodada</button>
+          <button id="leave" type="button" class="button quiet" hidden>Sair da rodada</button>
           <p id="join-note" class="muted note" hidden>Uma participação gratuita por conta.</p>
         </div>
       </div>
@@ -61,8 +63,10 @@
       <div id="prize-list" class="prize-list"></div>
     </section>
     <section id="historico" class="section" aria-labelledby="history-heading">
-      <div class="section-head"><div><span class="eyebrow">DEPOIS DO GIRO</span><h2 id="history-heading">Últimos vencedores</h2></div></div>
+      <div class="section-head"><div><span class="eyebrow">DEPOIS DO GIRO</span><h2 id="history-heading">Histórico de sorteios</h2></div></div>
+      <div class="history-tools"><label>Buscar vencedor ou prêmio <input id="history-search" type="search" placeholder="Nome ou prêmio"></label><label>Situação <select id="history-filter"><option value="all">Todos</option><option value="pending">Pendente</option><option value="delivered">Entregue</option><option value="cancelled">Cancelado</option></select></label></div>
       <div id="history-list" class="history"></div>
+      <button id="history-more" type="button" class="button quiet" hidden>Mostrar mais</button>
     </section>
     <footer><span><b>HESTIA BANCAS</b> · @hestiafps_</span><span id="mode-label" class="muted"></span></footer>
     </div>

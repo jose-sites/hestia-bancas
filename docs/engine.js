@@ -1,8 +1,16 @@
 export const SPIN_MS = 5500;
 export const COLORS = ['#bd91ff', '#88efdb', '#ff9dd5', '#ffd58b', '#a2b5ff', '#e1a6ff'];
+export function wheelTarget(entries, index) {
+  const total = entries.reduce((sum, entry) => sum + (entry.weight || 1), 0);
+  if (!total || index < 0 || index >= entries.length) return 0;
+  const before = entries.slice(0, index).reduce((sum, entry) => sum + (entry.weight || 1), 0);
+  const center = (before + (entries[index].weight || 1) / 2) / total * Math.PI * 2;
+  return (Math.PI * 2 - center) % (Math.PI * 2);
+}
 export const DEMO_USER = { id: 'demo', name: 'Você', login: 'demo' };
 const MAX_PEOPLE = 1500;
 const MAX_PRIZES = 12;
+const MAX_WAITING = 300;
 
 export function emptyState() {
   return { round: null, prizes: [], history: [] };
@@ -22,7 +30,7 @@ export function demoState(now = Date.now()) {
 }
 
 function newRound(title, now, minutes, claimSeconds, cooldown) {
-  return { id: crypto.randomUUID(), title, minutes, endAt: now + minutes * 60000, claimSeconds, cooldown, phase: 'open', people: [], skipped: [], winner: null, spin: null, claimAt: 0, result: null };
+  return { id: crypto.randomUUID(), title, minutes, endAt: now + minutes * 60000, claimSeconds, cooldown, phase: 'open', people: [], waiting: [], skipped: [], winner: null, spin: null, claimAt: 0, result: null };
 }
 
 function require(condition, message) {
@@ -74,6 +82,8 @@ export function snapshot(raw, actor, now = Date.now()) {
   settle(round, now);
   const admin = Boolean(actor?.admin);
   const joined = Boolean(round?.people.some(p => p.id === actor?.id));
+  const waiting = round?.waiting || [];
+  const queuePosition = waiting.findIndex(p => p.id === actor?.id);
   const displayRoster = round?.people.filter(p => !round.skipped.includes(p.id)) || [];
   const storedSpin = round?.spin;
   const spinning = ['peopleSpin', 'prizeSpin'].includes(round?.phase);
@@ -89,22 +99,24 @@ export function snapshot(raw, actor, now = Date.now()) {
     const stockBeforeSpin = new Map(storedSpin.entries.map(prize => [prize.id, prize.stock]));
     for (const prize of prizes) prize.stock = stockBeforeSpin.get(prize.id) ?? prize.stock;
   }
-  const result = (entry) => ({ id: entry.id, person: publicPerson(entry.person), prize: entry.prize, delivered: Boolean(entry.delivered), cancelled: Boolean(entry.cancelled), revealAt: entry.revealAt });
+  const result = (entry) => ({ id: entry.id, person: publicPerson(entry.person), prize: entry.prize, delivered: Boolean(entry.delivered), cancelled: Boolean(entry.cancelled), reason: entry.cancelled ? entry.reason || '' : undefined, revealAt: entry.revealAt });
   const visibleRound = round && {
     id: round.id, title: round.title, phase: round.phase, endAt: round.endAt,
     minutes: admin ? round.minutes || 5 : undefined, claimSeconds: admin ? round.claimSeconds : undefined,
     cooldown: admin ? round.cooldown : undefined,
     remaining: admin ? displayRoster.filter(p => p.id !== round.winner?.id).length : undefined,
     claimAt: round.phase === 'claim' ? round.claimAt : 0, count: round.people.length,
-    joined, canClaim: round.phase === 'claim' && round.winner?.id === actor?.id && now < round.claimAt,
+    joined, queuePosition: queuePosition < 0 ? 0 : queuePosition + 1, waitingCount: waiting.length,
+    canClaim: round.phase === 'claim' && round.winner?.id === actor?.id && now < round.claimAt,
     winner: ['open', 'closed', 'cancelled', 'peopleSpin'].includes(round.phase) ? null : publicPerson(round.winner),
     result: ['done', 'finished'].includes(round.phase) && round.result ? result(round.result) : null,
-    spin, roster: displayRoster.slice(0, admin ? MAX_PEOPLE : 10).map(publicPerson),
+    spin, roster: displayRoster.slice(0, admin ? MAX_PEOPLE : 10).map(admin ? personView : publicPerson),
   };
   return {
     serverTime: now, round: visibleRound,
     prizes: admin ? prizes : prizes.filter(prize => prize.stock > 0).map(labelPrize),
     history: history.filter(h => h.revealAt <= now).map(result),
+    settings: { theme: ['neon', 'aurora', 'gold'].includes(raw.settings?.theme) ? raw.settings.theme : 'neon', goal: raw.settings?.goal || 0 },
     viewer: actor ? { ...publicPerson(actor), login: actor.login, admin } : null,
   };
 }
@@ -115,10 +127,22 @@ export function command(state, action, actor, now = Date.now()) {
   require(actor?.id, 'Entre com sua conta para continuar.');
   if (action.type === 'join') {
     require(round?.phase === 'open', 'As inscrições estão fechadas.');
-    if (round.people.some(p => p.id === actor.id)) return;
+    if (round.people.some(p => p.id === actor.id) || (round.waiting || []).some(p => p.id === actor.id)) return;
     require(!state.history.filter(h => !h.cancelled).slice(0, round.cooldown).some(h => h.person.id === actor.id), 'Seu intervalo entre vitórias ainda está ativo.');
-    require(round.people.length < MAX_PEOPLE, 'A rodada chegou ao limite de participantes.');
-    round.people.push(personView(actor));
+    if (round.people.length < MAX_PEOPLE) round.people.push(personView(actor));
+    else {
+      round.waiting ||= [];
+      require(round.waiting.length < MAX_WAITING, 'A fila de reserva está cheia.');
+      round.waiting.push(personView(actor));
+    }
+    return;
+  }
+  if (action.type === 'leave') {
+    require(round?.phase === 'open', 'Só é possível sair enquanto as inscrições estão abertas.');
+    const before = round.people.length;
+    round.people = round.people.filter(p => p.id !== actor.id);
+    round.waiting = (round.waiting || []).filter(p => p.id !== actor.id);
+    if (round.people.length < before && round.waiting.length) round.people.push(round.waiting.shift());
     return;
   }
   if (action.type === 'claim') {
@@ -129,6 +153,21 @@ export function command(state, action, actor, now = Date.now()) {
 
   require(actor.admin, 'Esta ação é exclusiva do apresentador.');
   switch (action.type) {
+    case 'settings': {
+      const theme = String(action.theme || 'neon');
+      require(['neon', 'aurora', 'gold'].includes(theme), 'Tema inválido.');
+      state.settings = { theme, goal: integer(action.goal, 0, 1500, 'Meta') };
+      return;
+    }
+    case 'removePerson': {
+      require(round?.phase === 'open' || round?.phase === 'closed', 'A roleta já começou a girar.');
+      require(typeof action.id === 'string', 'Participante inválido.');
+      const before = round.people.length;
+      round.people = round.people.filter(p => p.id !== action.id);
+      round.waiting = (round.waiting || []).filter(p => p.id !== action.id);
+      if (round.people.length < before && round.phase === 'open' && round.waiting.length) round.people.push(round.waiting.shift());
+      return;
+    }
     case 'addPrize': {
       require(!blockingPrizeChanges(round), 'Cadastre os prêmios antes de abrir a próxima rodada.');
       require(state.prizes.length < MAX_PRIZES, 'Use até 12 prêmios.');
@@ -217,7 +256,10 @@ export function command(state, action, actor, now = Date.now()) {
     case 'cancelDelivery': {
       const entry = state.history.find(h => h.id === action.id && h.revealAt <= now);
       require(entry && !entry.delivered && !entry.cancelled, 'Só é possível cancelar uma entrega pendente.');
+      const reason = String(action.reason ?? '').trim();
+      require(reason.length > 0 && reason.length <= 120, 'Informe um motivo de até 120 caracteres.');
       entry.cancelled = true;
+      entry.reason = reason;
       const prize = state.prizes.find(p => p.id === entry.prizeId);
       if (prize) prize.stock = Math.min(99, prize.stock + 1);
       if (round?.result?.id === entry.id) round.result.cancelled = true;
