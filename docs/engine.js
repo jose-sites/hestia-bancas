@@ -1,0 +1,202 @@
+export const SPIN_MS = 5500;
+export const COLORS = ['#bd91ff', '#88efdb', '#ff9dd5', '#ffd58b', '#a2b5ff', '#e1a6ff'];
+export const DEMO_USER = { id: 'demo', name: 'Você', login: 'demo' };
+const MAX_PEOPLE = 1500;
+const MAX_PRIZES = 12;
+
+export function emptyState() {
+  return { round: null, prizes: [], history: [] };
+}
+
+export function demoState(now = Date.now()) {
+  const state = emptyState();
+  state.prizes = [
+    { id: 'vip', name: 'VIP no Minecraft', stock: 4, weight: 4 },
+    { id: 'gift', name: 'Gift card', stock: 2, weight: 2 },
+    { id: 'cargo', name: 'Cargo no Discord', stock: 6, weight: 5 },
+    { id: 'especial', name: 'Kit surpresa', stock: 1, weight: 1, mystery: true },
+  ];
+  state.round = newRound('Hestia Bancas ao vivo', now, 10, 20, 0);
+  state.round.people = ['BiaCraft', 'Kauê', 'Nyx', 'Luna', 'GuiGG', 'Rafa', 'Mika', 'Jota'].map((name, i) => ({ id: 'viewer-' + i, name }));
+  return state;
+}
+
+function newRound(title, now, minutes, claimSeconds, cooldown) {
+  return { id: crypto.randomUUID(), title, endAt: now + minutes * 60000, claimSeconds, cooldown, phase: 'open', people: [], skipped: [], winner: null, spin: null, claimAt: 0, result: null };
+}
+
+function require(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+function integer(value, min, max, label) {
+  const number = Number(value);
+  require(Number.isInteger(number) && number >= min && number <= max, `${label}: escolha de ${min} a ${max}.`);
+  return number;
+}
+
+function randomIndex(max) {
+  const sample = new Uint32Array(1);
+  const cutoff = 2 ** 32 - (2 ** 32 % max);
+  do crypto.getRandomValues(sample); while (sample[0] >= cutoff);
+  return sample[0] % max;
+}
+
+function available(state) {
+  return state.prizes.filter(p => p.stock > 0);
+}
+
+function blockingPrizeChanges(round) {
+  return round && !['done', 'cancelled'].includes(round.phase);
+}
+
+function labelPrize(prize) {
+  return { id: prize.id, name: prize.mystery ? 'Prêmio misterioso' : prize.name, stock: prize.stock, weight: prize.weight };
+}
+
+function settle(round, now) {
+  if (!round) return;
+  if (round.phase === 'open' && now >= round.endAt) round.phase = 'closed';
+  if (round.phase === 'peopleSpin' && now >= round.spin.start + SPIN_MS) round.phase = 'claim';
+  if (round.phase === 'prizeSpin' && now >= round.spin.start + SPIN_MS) round.phase = 'done';
+}
+
+function personView(person) {
+  return person ? { id: person.id, name: person.name, avatar: person.avatar || '' } : null;
+}
+
+function publicPerson(person) {
+  return person ? { name: person.name, avatar: person.avatar || '' } : null;
+}
+
+export function snapshot(raw, actor, now = Date.now()) {
+  const { round, history, prizes } = structuredClone(raw);
+  settle(round, now);
+  const admin = Boolean(actor?.admin);
+  const joined = Boolean(round?.people.some(p => p.id === actor?.id));
+  const displayRoster = round?.people.filter(p => !round.skipped.includes(p.id)) || [];
+  const storedSpin = round?.spin;
+  const spinning = ['peopleSpin', 'prizeSpin'].includes(round?.phase);
+  let spin = null;
+  if (storedSpin) {
+    const entries = storedSpin.stage === 'people'
+      ? (spinning ? (storedSpin.visibleEntries || displayRoster.slice(0, 10)) : storedSpin.entries).map(publicPerson)
+      : storedSpin.entries.map(({ name, weight }) => ({ name, weight }));
+    spin = { stage: storedSpin.stage, start: storedSpin.start, entries };
+    if (!spinning) spin.index = storedSpin.index;
+  }
+  if (round?.phase === 'prizeSpin') {
+    const stockBeforeSpin = new Map(storedSpin.entries.map(prize => [prize.id, prize.stock]));
+    for (const prize of prizes) prize.stock = stockBeforeSpin.get(prize.id) ?? prize.stock;
+  }
+  const result = (entry) => ({ ...entry, person: publicPerson(entry.person) });
+  const visibleRound = round && {
+    id: round.id, title: round.title, phase: round.phase, endAt: round.endAt,
+    claimAt: round.phase === 'claim' ? round.claimAt : 0, count: round.people.length,
+    joined, canClaim: round.phase === 'claim' && round.winner?.id === actor?.id && now < round.claimAt,
+    winner: ['open', 'closed', 'cancelled', 'peopleSpin'].includes(round.phase) ? null : publicPerson(round.winner),
+    result: round.phase === 'done' ? result(round.result) : null,
+    spin, roster: displayRoster.slice(0, admin ? MAX_PEOPLE : 10).map(publicPerson),
+  };
+  return {
+    serverTime: now, round: visibleRound,
+    prizes: admin ? prizes : prizes.filter(prize => prize.stock > 0).map(labelPrize),
+    history: history.filter(h => h.revealAt <= now).map(result),
+    viewer: actor ? { ...publicPerson(actor), login: actor.login, admin } : null,
+  };
+}
+
+export function command(state, action, actor, now = Date.now()) {
+  const round = state.round;
+  settle(round, now);
+  require(actor?.id, 'Entre com sua conta para continuar.');
+  if (action.type === 'join') {
+    require(round?.phase === 'open', 'As inscrições estão fechadas.');
+    if (round.people.some(p => p.id === actor.id)) return;
+    require(!state.history.slice(0, round.cooldown).some(h => h.person.id === actor.id), 'Seu intervalo entre vitórias ainda está ativo.');
+    require(round.people.length < MAX_PEOPLE, 'A rodada chegou ao limite de participantes.');
+    round.people.push(personView(actor));
+    return;
+  }
+  if (action.type === 'claim') {
+    require(round?.phase === 'claim' && round.winner.id === actor.id && now < round.claimAt, 'Confirmação indisponível.');
+    round.phase = 'prizeReady';
+    return;
+  }
+
+  require(actor.admin, 'Esta ação é exclusiva do apresentador.');
+  switch (action.type) {
+    case 'addPrize': {
+      require(!blockingPrizeChanges(round), 'Cadastre os prêmios antes de abrir a próxima rodada.');
+      require(state.prizes.length < MAX_PRIZES, 'Use até 12 prêmios.');
+      const name = String(action.name ?? '').trim();
+      require(name.length > 0 && name.length <= 60, 'Escreva um nome de até 60 caracteres.');
+      state.prizes.push({ id: crypto.randomUUID(), name, stock: integer(action.stock, 1, 99, 'Estoque'), weight: integer(action.weight, 1, 100, 'Peso'), mystery: action.mystery === true });
+      return;
+    }
+    case 'removePrize':
+      require(!blockingPrizeChanges(round), 'Encerre a rodada antes de remover um prêmio.');
+      state.prizes = state.prizes.filter(p => p.id !== action.id);
+      return;
+    case 'open': {
+      require(!blockingPrizeChanges(round), 'Encerre a rodada atual primeiro.');
+      require(available(state).length > 0, 'Cadastre pelo menos um prêmio com estoque.');
+      const name = String(action.name ?? '').trim();
+      require(name.length > 0 && name.length <= 60, 'Escreva um título de até 60 caracteres.');
+      state.round = newRound(name, now, integer(action.minutes, 1, 120, 'Duração'), integer(action.claimSeconds, 10, 180, 'Prazo'), integer(action.cooldown, 0, 10, 'Intervalo'));
+      return;
+    }
+    case 'close':
+      require(round?.phase === 'open', 'As inscrições já estão fechadas.');
+      round.phase = 'closed';
+      return;
+    case 'cancel':
+      require(round && ['open', 'closed', 'claim', 'prizeReady'].includes(round.phase), 'A rodada já terminou ou está girando.');
+      round.phase = 'cancelled';
+      round.spin = null;
+      return;
+    case 'spinPeople': {
+      require(round && (round.phase === 'closed' || (round.phase === 'claim' && now >= round.claimAt)), 'Feche as inscrições e aguarde o prazo de confirmação.');
+      const skipped = round.phase === 'claim' ? [...round.skipped, round.winner.id] : round.skipped;
+      const pool = round.people.filter(p => !skipped.includes(p.id));
+      require(pool.length > 0, 'Não há outros participantes nesta rodada.');
+      round.skipped = skipped;
+      const winner = pool[randomIndex(pool.length)];
+      const visibleEntries = pool.slice(0, 10);
+      const entries = [...visibleEntries];
+      if (!entries.some(p => p.id === winner.id)) entries[9] = winner;
+      round.winner = winner;
+      round.spin = { stage: 'people', start: now, entries, visibleEntries, index: entries.findIndex(p => p.id === winner.id) };
+      round.claimAt = now + SPIN_MS + round.claimSeconds * 1000;
+      round.phase = 'peopleSpin';
+      return;
+    }
+    case 'confirmDemo':
+      require(actor.demo && round?.phase === 'claim' && now < round.claimAt, 'Confirmação indisponível.');
+      round.phase = 'prizeReady';
+      return;
+    case 'spinPrize': {
+      require(round?.phase === 'prizeReady', 'Aguarde a confirmação do vencedor.');
+      const pool = available(state);
+      require(pool.length > 0, 'Não há prêmios em estoque.');
+      let roll = randomIndex(pool.reduce((total, p) => total + p.weight, 0));
+      const index = pool.findIndex(p => (roll -= p.weight) < 0);
+      const prize = pool[index];
+      round.spin = { stage: 'prize', start: now, entries: pool.map(labelPrize), index };
+      prize.stock -= 1;
+      round.result = { id: round.id, person: personView(round.winner), prize: prize.name, delivered: false, revealAt: now + SPIN_MS };
+      state.history.unshift(round.result);
+      state.history = state.history.slice(0, 200);
+      round.phase = 'prizeSpin';
+      return;
+    }
+    case 'deliver': {
+      const entry = state.history.find(h => h.id === action.id && h.revealAt <= now);
+      require(entry, 'Resultado ainda indisponível.');
+      entry.delivered = true;
+      if (round?.result?.id === entry.id) round.result.delivered = true;
+      return;
+    }
+    default: throw new Error('Ação desconhecida.');
+  }
+}

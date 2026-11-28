@@ -1,0 +1,17 @@
+name = "giro-live"
+main = "worker.js"
+compatibility_date = "2025-05-01"
+
+[vars]
+SITE_URL = "https://hestiafps.fun/"
+TWITCH_CLIENT_ID = ""
+TWITCH_OWNER_ID = ""
+TWITCH_REDIRECT_URI = "https://giro-live.SUA-CONTA.workers.dev/oauth/callback"
+
+[[durable_objects.bindings]]
+name = "GIRO"
+class_name = "Giro"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Giro"]
