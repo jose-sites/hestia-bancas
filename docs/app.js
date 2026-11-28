@@ -212,7 +212,7 @@ function time(end) {
 function renderRound() {
   const r = data?.round;
   const viewer = demo ? demoProfile : Boolean(data?.viewer);
-  const labels = { open: 'Inscrições abertas', closed: 'Inscrições encerradas', peopleSpin: 'Sorteando participante', claim: 'Confirmação de presença', prizeReady: 'Vencedor confirmado', prizeSpin: 'Sorteando prêmio', done: 'Rodada encerrada', cancelled: 'Rodada cancelada' };
+  const labels = { open: 'Inscrições abertas', closed: 'Inscrições encerradas', peopleSpin: 'Sorteando participante', claim: 'Confirmação de presença', prizeReady: 'Vencedor confirmado', prizeSpin: 'Sorteando prêmio', done: 'Prêmio sorteado', finished: 'Lista encerrada', cancelled: 'Rodada cancelada' };
   $('round-status').textContent = windowError || (r ? labels[r.phase] : 'Aguardando a próxima rodada');
   $('round-title').textContent = r?.title || 'Sorteio da live';
   $('round-meta').textContent = r ? `${r.count} ${r.count === 1 ? 'participante' : 'participantes'}` : 'Inscrições liberadas pelo apresentador.';
@@ -312,23 +312,25 @@ function wheel(segments, spin) {
   }
   const finishing = spin.index !== undefined;
   const wasSpinning = previousSpinStart === spin.start;
+  const replayOnObs = finishing && obs && !wasSpinning && Date.now() - (spin.start - offset) < 12000;
   previousSpinStart = spin.start;
   const starting = wasSpinning ? Number(canvas.dataset.angle) || 0 : .22;
   const clock = finishing ? Date.now() : spin.start - offset;
-  const duration = finishing ? (wasSpinning ? 600 : 0) : SPIN_MS;
+  const duration = finishing ? (replayOnObs ? SPIN_MS : wasSpinning ? 600 : 0) : SPIN_MS;
   const distance = ((target - starting) % TAU + TAU) % TAU;
-  const travel = finishing ? distance : TAU * 5 + distance;
+  const travel = finishing && !replayOnObs ? distance : TAU * 5 + distance;
+  const animateWheel = obs || !reduced.matches;
   let lastTick = -1;
   function animate() {
     const progress = duration ? Math.min(1, Math.max(0, (Date.now() - clock) / duration)) : 1;
     const angle = (starting + travel * (1 - (1 - progress) ** 3)) % TAU;
-    const visible = reduced.matches ? target : angle;
+    const visible = animateWheel ? angle : target;
     canvas.style.transform = `rotate(${visible}rad)`;
     canvas.dataset.angle = String(visible);
     const tick = Math.floor((starting + travel * (1 - (1 - progress) ** 3)) * entries.length / TAU);
     if (lastTick >= 0 && tick !== lastTick && progress > .05) tickSound();
     lastTick = tick;
-    if (progress < 1 && !reduced.matches) wheelFrame = requestAnimationFrame(animate);
+    if (progress < 1 && animateWheel) wheelFrame = requestAnimationFrame(animate);
   }
   animate();
 }
@@ -363,7 +365,8 @@ function renderStage() {
     claim: [round?.winner?.name, 'Aguardando a confirmação de presença.'],
     prizeReady: [round?.winner?.name, 'Presença confirmada. É hora de girar os prêmios!'],
     prizeSpin: [round?.winner?.name, 'Qual prêmio vai levar?'],
-    done: [round?.result?.prize, `${round?.winner?.name} ganhou!`],
+    done: round?.result?.cancelled ? ['Prêmio cancelado', 'O resultado permanece no histórico.'] : [round?.result?.prize, `${round?.winner?.name} ganhou!`],
+    finished: ['Lista encerrada', 'Abra uma nova rodada para receber participantes.'],
     cancelled: ['Rodada cancelada', 'Aguarde a próxima rodada.'],
   };
   const [title, note] = stageStatus[phase] || ['Aguardando o sorteio', 'Os nomes aparecem aqui antes do giro.'];
@@ -403,7 +406,7 @@ function renderPublic() {
     const info = create('div');
     info.append(create('strong', entry.person.name), create('span', entry.prize, 'muted'));
     person.append(avatar(entry.person), info);
-    row.append(person, create('span', entry.delivered ? 'Entregue' : 'Entrega pendente', 'delivery' + (entry.delivered ? ' done' : '')));
+    row.append(person, create('span', entry.cancelled ? 'Cancelado' : entry.delivered ? 'Entregue' : 'Entrega pendente', 'delivery' + (entry.delivered ? ' done' : '')));
     return row;
   }) : [create('div', 'Os vencedores aparecem aqui depois do primeiro sorteio.', 'empty muted')]));
 }
@@ -441,20 +444,25 @@ function renderPanel() {
   const round = data?.round;
   const prizes = data?.prizes || [];
   const afterClaim = round?.phase === 'claim' && time(round.claimAt) === '00:00';
-  const key = JSON.stringify([round?.phase, round?.id, round?.roster, afterClaim, prizes, data?.history]);
+  const key = JSON.stringify([round?.phase, round?.id, round?.roster, round?.remaining, afterClaim, prizes, data?.history]);
   if (key === panelVersion) return;
   panelVersion = key;
   const roundBox = controlBox('Rodada');
   const actions = create('div', undefined, 'controls');
-  const editable = !round || ['done', 'cancelled'].includes(round.phase);
+  const editable = !round || ['done', 'cancelled', 'finished'].includes(round.phase);
   if (editable) {
     const form = create('form', undefined, 'controls');
-    field(form, 'Título', 'name', { type: 'text', maxLength: 60, value: 'Hestia Bancas ao vivo' });
-    field(form, 'Minutos', 'minutes', { type: 'number', min: 1, max: 120, value: 5 });
-    field(form, 'Prazo (s)', 'claimSeconds', { type: 'number', min: 10, max: 180, value: 25 });
-    field(form, 'Pausa após vencer', 'cooldown', { type: 'number', min: 0, max: 10, value: 0 });
+    field(form, 'Título', 'name', { type: 'text', maxLength: 60, value: round?.title || 'Hestia Bancas ao vivo' });
+    field(form, 'Minutos', 'minutes', { type: 'number', min: 1, max: 120, value: round?.minutes || 5 });
+    field(form, 'Prazo (s)', 'claimSeconds', { type: 'number', min: 10, max: 180, value: round?.claimSeconds || 25 });
+    field(form, 'Vitórias de pausa', 'cooldown', { type: 'number', min: 0, max: 10, value: round?.cooldown || 2 });
     bindForm(form, 'open', 'Abrir rodada');
-    roundBox.append(form, create('p', 'A pausa indica quantas vitórias precisam acontecer antes de alguém voltar a concorrer.', 'muted note'));
+    roundBox.append(form, create('p', 'Exemplo: com pausa 2, quem ganhou fica fora dos próximos dois prêmios. Cada conta participa uma vez por rodada.', 'muted note'));
+    if (round?.phase === 'done' && round.remaining > 0 && prizes.some(p => p.stock > 0)) {
+      roundBox.append(run(`Sortear outra pessoa (${round.remaining} restantes)`, { type: 'spinPeople' }, 'primary'));
+      roundBox.append(create('p', 'Usa os mesmos inscritos. Quem já ganhou nesta rodada sai da lista; o próximo prêmio será girado depois da confirmação.', 'muted note'));
+    }
+    if (round?.phase === 'done') roundBox.append(run('Encerrar lista desta rodada', { type: 'finish' }, 'quiet'));
   } else {
     roundBox.append(create('p', `${round.title} · ${round.count} inscritos`, 'muted'));
     if (round.phase === 'open') actions.append(run('Fechar inscrições', { type: 'close' }, 'primary'));
@@ -512,12 +520,21 @@ function renderPanel() {
   obsBox.append(obsActions, create('p', demo ? 'No teste, use outra aba deste navegador. Ao vivo, a tela do OBS usa a lista compartilhada.' : 'Cole o link em uma fonte Navegador do OBS.', 'muted note'));
 
   const sections = [roundBox, prizeBox, obsBox];
-  const pending = data?.history.filter(h => !h.delivered) || [];
-  if (pending.length) {
-    const deliveryBox = controlBox('Entregas pendentes');
-    for (const h of pending) {
+  const deliveries = data?.history.slice(0, 20) || [];
+  if (deliveries.length) {
+    const deliveryBox = controlBox('Entregas e resultados');
+    for (const h of deliveries) {
       const row = create('div', undefined, 'manage-row');
-      row.append(create('span', `${h.person.name} · ${h.prize}`), run('Marcar entregue', { type: 'deliver', id: h.id }, 'quiet'));
+      row.append(create('span', `${h.person.name} · ${h.prize} · ${h.cancelled ? 'Cancelado' : h.delivered ? 'Entregue' : 'Pendente'}`));
+      const controls = create('div', undefined, 'delivery-actions');
+      if (h.delivered && !h.cancelled) controls.append(run('Reabrir entrega', { type: 'reopenDelivery', id: h.id }, 'quiet'));
+      if (!h.delivered && !h.cancelled) {
+        controls.append(run('Marcar entregue', { type: 'deliver', id: h.id }, 'quiet'));
+        controls.append(button('Cancelar prêmio', event => {
+          if (confirm(`Cancelar o prêmio de ${h.person.name}? O histórico mostrará o cancelamento.`)) perform({ type: 'cancelDelivery', id: h.id }, event.currentTarget);
+        }, 'quiet danger'));
+      }
+      row.append(controls);
       deliveryBox.append(row);
     }
     sections.push(deliveryBox);

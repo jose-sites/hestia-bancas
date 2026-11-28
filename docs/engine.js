@@ -16,13 +16,13 @@ export function demoState(now = Date.now()) {
     { id: 'cargo', name: 'Cargo no Discord', stock: 6, weight: 5 },
     { id: 'especial', name: 'Kit surpresa', stock: 1, weight: 1, mystery: true },
   ];
-  state.round = newRound('Hestia Bancas ao vivo', now, 10, 20, 0);
+  state.round = newRound('Hestia Bancas ao vivo', now, 10, 20, 2);
   state.round.people = ['BiaCraft', 'Kauê', 'Nyx', 'Luna', 'GuiGG', 'Rafa', 'Mika', 'Jota'].map((name, i) => ({ id: 'viewer-' + i, name }));
   return state;
 }
 
 function newRound(title, now, minutes, claimSeconds, cooldown) {
-  return { id: crypto.randomUUID(), title, endAt: now + minutes * 60000, claimSeconds, cooldown, phase: 'open', people: [], skipped: [], winner: null, spin: null, claimAt: 0, result: null };
+  return { id: crypto.randomUUID(), title, minutes, endAt: now + minutes * 60000, claimSeconds, cooldown, phase: 'open', people: [], skipped: [], winner: null, spin: null, claimAt: 0, result: null };
 }
 
 function require(condition, message) {
@@ -47,7 +47,7 @@ function available(state) {
 }
 
 function blockingPrizeChanges(round) {
-  return round && !['done', 'cancelled'].includes(round.phase);
+  return round && !['done', 'cancelled', 'finished'].includes(round.phase);
 }
 
 function labelPrize(prize) {
@@ -89,13 +89,16 @@ export function snapshot(raw, actor, now = Date.now()) {
     const stockBeforeSpin = new Map(storedSpin.entries.map(prize => [prize.id, prize.stock]));
     for (const prize of prizes) prize.stock = stockBeforeSpin.get(prize.id) ?? prize.stock;
   }
-  const result = (entry) => ({ ...entry, person: publicPerson(entry.person) });
+  const result = (entry) => ({ id: entry.id, person: publicPerson(entry.person), prize: entry.prize, delivered: Boolean(entry.delivered), cancelled: Boolean(entry.cancelled), revealAt: entry.revealAt });
   const visibleRound = round && {
     id: round.id, title: round.title, phase: round.phase, endAt: round.endAt,
+    minutes: admin ? round.minutes || 5 : undefined, claimSeconds: admin ? round.claimSeconds : undefined,
+    cooldown: admin ? round.cooldown : undefined,
+    remaining: admin ? displayRoster.filter(p => p.id !== round.winner?.id).length : undefined,
     claimAt: round.phase === 'claim' ? round.claimAt : 0, count: round.people.length,
     joined, canClaim: round.phase === 'claim' && round.winner?.id === actor?.id && now < round.claimAt,
     winner: ['open', 'closed', 'cancelled', 'peopleSpin'].includes(round.phase) ? null : publicPerson(round.winner),
-    result: round.phase === 'done' ? result(round.result) : null,
+    result: ['done', 'finished'].includes(round.phase) && round.result ? result(round.result) : null,
     spin, roster: displayRoster.slice(0, admin ? MAX_PEOPLE : 10).map(publicPerson),
   };
   return {
@@ -113,7 +116,7 @@ export function command(state, action, actor, now = Date.now()) {
   if (action.type === 'join') {
     require(round?.phase === 'open', 'As inscrições estão fechadas.');
     if (round.people.some(p => p.id === actor.id)) return;
-    require(!state.history.slice(0, round.cooldown).some(h => h.person.id === actor.id), 'Seu intervalo entre vitórias ainda está ativo.');
+    require(!state.history.filter(h => !h.cancelled).slice(0, round.cooldown).some(h => h.person.id === actor.id), 'Seu intervalo entre vitórias ainda está ativo.');
     require(round.people.length < MAX_PEOPLE, 'A rodada chegou ao limite de participantes.');
     round.people.push(personView(actor));
     return;
@@ -155,12 +158,19 @@ export function command(state, action, actor, now = Date.now()) {
       round.phase = 'cancelled';
       round.spin = null;
       return;
+    case 'finish':
+      require(round?.phase === 'done', 'Aguarde o fim do sorteio para encerrar a lista.');
+      round.phase = 'finished';
+      round.spin = null;
+      return;
     case 'spinPeople': {
-      require(round && (round.phase === 'closed' || (round.phase === 'claim' && now >= round.claimAt)), 'Feche as inscrições e aguarde o prazo de confirmação.');
-      const skipped = round.phase === 'claim' ? [...round.skipped, round.winner.id] : round.skipped;
+      require(available(state).length > 0, 'Cadastre um prêmio em estoque antes de sortear outra pessoa.');
+      require(round && (round.phase === 'closed' || round.phase === 'done' || (round.phase === 'claim' && now >= round.claimAt)), 'Feche as inscrições e aguarde o prazo de confirmação.');
+      const skipped = ['claim', 'done'].includes(round.phase) ? [...round.skipped, round.winner.id] : round.skipped;
       const pool = round.people.filter(p => !skipped.includes(p.id));
       require(pool.length > 0, 'Não há outros participantes nesta rodada.');
       round.skipped = skipped;
+      round.result = null;
       const winner = pool[randomIndex(pool.length)];
       const visibleEntries = pool.slice(0, 10);
       const entries = [...visibleEntries];
@@ -184,7 +194,7 @@ export function command(state, action, actor, now = Date.now()) {
       const prize = pool[index];
       round.spin = { stage: 'prize', start: now, entries: pool.map(labelPrize), index };
       prize.stock -= 1;
-      round.result = { id: round.id, person: personView(round.winner), prize: prize.name, delivered: false, revealAt: now + SPIN_MS };
+      round.result = { id: crypto.randomUUID(), roundId: round.id, person: personView(round.winner), prize: prize.name, prizeId: prize.id, delivered: false, cancelled: false, revealAt: now + SPIN_MS };
       state.history.unshift(round.result);
       state.history = state.history.slice(0, 200);
       round.phase = 'prizeSpin';
@@ -192,9 +202,25 @@ export function command(state, action, actor, now = Date.now()) {
     }
     case 'deliver': {
       const entry = state.history.find(h => h.id === action.id && h.revealAt <= now);
-      require(entry, 'Resultado ainda indisponível.');
+      require(entry && !entry.cancelled, 'Entrega indisponível.');
       entry.delivered = true;
       if (round?.result?.id === entry.id) round.result.delivered = true;
+      return;
+    }
+    case 'reopenDelivery': {
+      const entry = state.history.find(h => h.id === action.id && h.revealAt <= now);
+      require(entry && entry.delivered && !entry.cancelled, 'Entrega indisponível.');
+      entry.delivered = false;
+      if (round?.result?.id === entry.id) round.result.delivered = false;
+      return;
+    }
+    case 'cancelDelivery': {
+      const entry = state.history.find(h => h.id === action.id && h.revealAt <= now);
+      require(entry && !entry.delivered && !entry.cancelled, 'Só é possível cancelar uma entrega pendente.');
+      entry.cancelled = true;
+      const prize = state.prizes.find(p => p.id === entry.prizeId);
+      if (prize) prize.stock = Math.min(99, prize.stock + 1);
+      if (round?.result?.id === entry.id) round.result.cancelled = true;
       return;
     }
     default: throw new Error('Ação desconhecida.');

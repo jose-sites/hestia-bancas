@@ -8,7 +8,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://*.jtvnw.net https://*.twitchcdn.net; connect-src 'self' https://*.workers.dev; base-uri 'none'; object-src 'none'; form-action 'none'">
   <meta name="description" content="Entre com a Twitch e participe das rodadas de prêmios da Hestia Bancas.">
   <title>Hestia Bancas · Sorteios da live</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%237236e8'/%3E%3Cpath d='M34 8 17 35h13l-1 21 18-28H33z' fill='white'/%3E%3C/svg%3E">
+  <link rel="icon" href="./logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -18,7 +18,7 @@
 <body>
   <header class="topbar">
     <div class="wrap nav">
-      <a class="brand" href="#inicio"><span class="brand-icon" aria-hidden="true">H</span><span>HESTIA <em>BANCAS</em></span></a>
+      <a class="brand" href="#inicio"><img class="brand-logo" src="./logo.png" alt=""><span>HESTIA <em>BANCAS</em></span></a>
       <nav aria-label="Menu principal"><a href="#inicio" data-tab="inicio">Roleta</a><a href="#premios" data-tab="premios">Prêmios</a><a href="#historico" data-tab="historico">Histórico</a></nav>
       <div class="nav-actions"><a href="#painel" id="panel-toggle" class="button quiet" hidden>Painel da live</a><button type="button" id="auth" class="button login">Entrar com Twitch</button></div>
     </div>
@@ -27,6 +27,7 @@
     <div id="public-view">
     <section id="inicio" class="hero" aria-labelledby="heading">
       <div class="hero-copy">
+        <img class="hero-logo" src="./logo.png" alt="">
         <div class="eyebrow host-tag"><span aria-hidden="true"></span> @HESTIAFPS_ <b>NA TWITCH</b></div>
         <h1 id="heading">HESTIA<br><em>BANCAS<span>.</span></em></h1>
         <p class="intro">Seu nome na primeira roleta. Seu prêmio na segunda.</p>
