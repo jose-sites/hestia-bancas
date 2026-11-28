@@ -3,6 +3,7 @@ main = "worker.js"
 compatibility_date = "2025-05-01"
 workers_dev = true
 preview_urls = false
+keep_vars = true
 
 [vars]
 SITE_URL = "https://hestiafps.fun/"
