@@ -1,12 +1,12 @@
 name = "giro-live"
 main = "worker.js"
 compatibility_date = "2025-05-01"
+workers_dev = true
+preview_urls = false
 
 [vars]
 SITE_URL = "https://hestiafps.fun/"
-TWITCH_CLIENT_ID = ""
-TWITCH_OWNER_ID = ""
-TWITCH_REDIRECT_URI = "https://giro-live.SUA-CONTA.workers.dev/oauth/callback"
+TWITCH_REDIRECT_URI = "https://giro-live.joseantoniooliveiraneto720.workers.dev/oauth/callback"
 
 [[durable_objects.bindings]]
 name = "GIRO"
