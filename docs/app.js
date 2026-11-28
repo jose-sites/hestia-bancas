@@ -19,6 +19,7 @@ const TAU = 2 * Math.PI;
 let data;
 let offset = 0;
 let panelVersion;
+let panelCategory = 'rodada';
 let windowError;
 let demoProfile = demo && sessionStorage.getItem(demoProfileKey) === 'yes';
 let session = api ? sessionStorage.getItem(sessionKey) : null;
@@ -492,6 +493,7 @@ function renderPanel() {
   if (key === panelVersion) return;
   panelVersion = key;
   const roundBox = controlBox('Rodada');
+  const participantBox = controlBox('Participantes');
   const actions = create('div', undefined, 'controls');
   const editable = !round || ['done', 'cancelled', 'finished'].includes(round.phase);
   if (editable) {
@@ -517,10 +519,10 @@ function renderPanel() {
     }
     if (round.phase === 'prizeReady') actions.append(run('Girar prêmios', { type: 'spinPrize' }, 'primary'));
     if (['open', 'closed', 'claim', 'prizeReady'].includes(round.phase)) actions.append(run('Cancelar rodada', { type: 'cancel' }, 'quiet danger'));
-    if (['open', 'closed'].includes(round.phase)) actions.append(button('Limpar todos os inscritos', event => {
+    roundBox.append(actions);
+    if (['open', 'closed'].includes(round.phase)) participantBox.append(button('Limpar todos os inscritos', event => {
       if (confirm('Retirar todas as pessoas aprovadas, em análise e na fila desta rodada?')) perform({ type: 'clearParticipants' }, event.currentTarget);
     }, 'quiet danger'));
-    roundBox.append(actions);
     if (['open', 'closed'].includes(round.phase) && round.pending?.length) {
       const review = controlBox(`Solicitações em análise (${round.pending.length})`);
       review.append(run('Aprovar todos', { type: 'approveAll' }, 'primary'));
@@ -529,7 +531,7 @@ function renderPanel() {
         row.append(create('span', person.name), run('Aprovar', { type: 'approvePerson', id: person.id }, 'quiet'), run('Recusar', { type: 'rejectPerson', id: person.id }, 'quiet danger'));
         review.append(row);
       }
-      roundBox.append(review);
+      participantBox.append(review);
     }
     if (['open', 'closed'].includes(round.phase) && round.rejected?.length) {
       const details = create('details'); details.append(create('summary', `${round.rejected.length} inscrições recusadas`));
@@ -538,7 +540,7 @@ function renderPanel() {
         row.append(create('span', person.name), run('Reconsiderar', { type: 'reconsiderPerson', id: person.id }, 'quiet'));
         details.append(row);
       }
-      roundBox.append(details);
+      participantBox.append(details);
     }
     if (round.roster.length) {
       const details = create('details');
@@ -550,10 +552,12 @@ function renderPanel() {
         return row;
       }));
       details.append(list);
-      roundBox.append(details);
+      participantBox.append(details);
     }
-    if (round.waitingCount) roundBox.append(create('p', `${round.waitingCount} conta(s) na fila de reserva. Uma vaga liberada durante as inscrições chama a próxima conta.`, 'muted note'));
+    if (round.waitingCount) participantBox.append(create('p', `${round.waitingCount} conta(s) na fila de reserva. Uma vaga liberada durante as inscrições chama a próxima conta.`, 'muted note'));
   }
+  if (!round) participantBox.append(create('p', 'Abra uma rodada para receber inscrições.', 'muted note'));
+  else participantBox.append(create('p', `${round.count} aprovados · ${round.pendingCount || 0} em análise`, 'muted note'));
 
   const prizeBox = controlBox('Prêmios');
   if (editable) {
@@ -599,9 +603,10 @@ function renderPanel() {
     chatBox.append(create('p', 'A Twitch pedirá autorização para ler o chat. O botão “Estou aqui!” continua disponível para o vencedor.', 'muted note'));
   }
 
-  const settingsBox = controlBox('Meta e aparência');
+  const settingsBox = controlBox('Aparência');
   const settingsForm = create('form', undefined, 'controls');
-  field(settingsForm, 'Meta de participantes (0 desliga)', 'goal', { type: 'number', min: 0, max: 1500, value: data?.settings?.goal || 0 });
+  const currentGoal = create('input'); currentGoal.type = 'hidden'; currentGoal.name = 'goal'; currentGoal.value = data?.settings?.goal || 0;
+  settingsForm.append(currentGoal);
   const themeLabel = create('label', 'Tema da live');
   const themeSelect = create('select');
   themeSelect.name = 'theme';
@@ -612,9 +617,14 @@ function renderPanel() {
   themeLabel.append(themeSelect); settingsForm.append(themeLabel);
   bindForm(settingsForm, 'settings', 'Salvar aparência');
   settingsBox.append(settingsForm);
-  const sections = [roundBox, prizeBox, obsBox, chatBox, settingsBox];
   const entries = data?.history || [];
   const stats = controlBox('Números da live');
+  const goalForm = create('form', undefined, 'controls');
+  field(goalForm, 'Meta de participantes (0 desliga)', 'goal', { type: 'number', min: 0, max: 1500, value: data?.settings?.goal || 0 });
+  const currentTheme = create('input'); currentTheme.type = 'hidden'; currentTheme.name = 'theme'; currentTheme.value = data?.settings?.theme || 'neon';
+  goalForm.append(currentTheme);
+  bindForm(goalForm, 'settings', 'Salvar meta');
+  stats.append(goalForm);
   const valid = entries.filter(h => !h.cancelled);
   const pending = valid.filter(h => !h.delivered);
   const unique = new Set(valid.map(h => h.person.name.toLocaleLowerCase('pt-BR'))).size;
@@ -627,10 +637,12 @@ function renderPanel() {
     const link = create('a'); link.href = URL.createObjectURL(blob); link.download = 'hestia-bancas-historico.csv'; link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }, 'quiet'));
-  sections.push(stats);
-  const deliveries = data?.history || [];
+  stats.append(button('Apagar todo o histórico', event => {
+    if (confirm('Apagar permanentemente todos os resultados antigos, inclusive os publicados? As entregas também serão removidas.')) perform({ type: 'clearHistory' }, event.currentTarget);
+  }, 'quiet danger'));
+  const deliveries = entries;
+  const deliveryBox = controlBox('Entregas e resultados');
   if (deliveries.length) {
-    const deliveryBox = controlBox('Entregas e resultados');
     const older = create('details');
     older.append(create('summary', `Ver outros ${Math.max(0, deliveries.length - 20)} resultados`));
     for (const [index, h] of deliveries.entries()) {
@@ -650,9 +662,28 @@ function renderPanel() {
       (index < 20 ? deliveryBox : older).append(row);
     }
     if (deliveries.length > 20) deliveryBox.append(older);
-    sections.push(deliveryBox);
-  }
-  if (demo) sections.push(button('Reiniciar demonstração', () => {
+  } else deliveryBox.append(create('p', 'Nenhuma entrega pendente ou resultado salvo.', 'muted note'));
+  const categories = [
+    ['rodada', 'Rodada', [roundBox]],
+    ['participantes', `Participantes${round?.pendingCount ? ` (${round.pendingCount})` : ''}`, [participantBox]],
+    ['premios', 'Prêmios', [prizeBox]],
+    ['entregas', 'Entregas', [deliveryBox]],
+    ['numeros', 'Números', [stats]],
+    ['aparencia', 'Aparência', [settingsBox]],
+    ['obs', 'OBS e chat', [obsBox, chatBox]],
+  ];
+  const nav = $('panel-categories');
+  nav.replaceChildren(...categories.map(([id, title]) => {
+    const tab = button(title, () => {
+      panelCategory = id;
+      panelVersion = undefined;
+      renderPanel();
+    }, id === panelCategory ? 'panel-category active' : 'panel-category');
+    tab.setAttribute('aria-current', id === panelCategory ? 'page' : 'false');
+    return tab;
+  }));
+  const sections = categories.find(([id]) => id === panelCategory)?.[2] || [roundBox];
+  if (demo && panelCategory === 'numeros') sections.push(button('Reiniciar demonstração', () => {
     localStorage.setItem(demoKey, JSON.stringify(demoState()));
     refresh();
   }, 'quiet'));

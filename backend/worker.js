@@ -1,4 +1,4 @@
-import { command, confirmFromChat, emptyState, snapshot } from '../docs/engine.js';
+import { clearHistory, command, confirmFromChat, emptyState, snapshot } from '../docs/engine.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -300,6 +300,16 @@ export class Giro {
     }
     const data = sql.exec('SELECT value FROM room WHERE id = 1').toArray()[0];
     const state = data ? JSON.parse(data.value) : emptyState();
+    // Limpeza única dos resultados anteriores, solicitada pela administradora.
+    if (state.historyResetVersion !== 1) {
+      try {
+        clearHistory(state, now);
+        state.historyResetVersion = 1;
+        sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
+      } catch (error) {
+        if (state.round?.phase !== 'prizeSpin') throw error;
+      }
+    }
     if (path === '/chat-status') {
       if (!['off', 'pending', 'enabled'].includes(status)) return json({ error: 'Estado inválido.' }, 400);
       state.chatStatus = status;

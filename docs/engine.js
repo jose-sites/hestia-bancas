@@ -16,6 +16,21 @@ export function emptyState() {
   return { round: null, prizes: [], history: [], chatStatus: 'off' };
 }
 
+export function clearHistory(state, now = Date.now()) {
+  settle(state.round, now);
+  require(state.round?.phase !== 'prizeSpin', 'Aguarde o fim do giro antes de limpar o histórico.');
+  state.history = [];
+  if (state.round?.result) {
+    state.round.result = null;
+    if (state.round.phase === 'done' || state.round.phase === 'finished') {
+      state.round.phase = 'finished';
+      state.round.spin = null;
+      state.round.winner = null;
+      state.round.confirmation = '';
+    }
+  }
+}
+
 export function demoState(now = Date.now()) {
   const state = emptyState();
   state.prizes = [
@@ -165,6 +180,9 @@ export function command(state, action, actor, now = Date.now()) {
 
   require(actor.admin, 'Esta ação é exclusiva do apresentador.');
   switch (action.type) {
+    case 'clearHistory':
+      clearHistory(state, now);
+      return;
     case 'approvePerson':
     case 'approveAll': {
       require(round && ['open', 'closed'].includes(round.phase), 'A lista já entrou em sorteio.');
