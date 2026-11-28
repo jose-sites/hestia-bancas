@@ -32,6 +32,7 @@ let celebrated;
 let audio;
 let sound = !demo && obs && new URLSearchParams(location.search).get('som') === '1';
 let toastTimer;
+let currentRoute;
 
 document.body.classList.toggle('obs', obs);
 $('mode-label').textContent = demo ? 'Demonstração · Dados de exemplo' : 'Participação gratuita';
@@ -531,10 +532,19 @@ function renderPanel() {
 function renderRoute() {
   const requested = location.hash === '#painel';
   const active = requested && panelAllowed();
+  const page = active ? 'painel' : ['premios', 'historico'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'inicio';
   const panel = $('private-panel');
   const entering = active && panel.hidden;
   panel.hidden = !active;
   $('public-view').hidden = active;
+  $('inicio').hidden = page !== 'inicio';
+  document.querySelector('.flow-strip').hidden = page !== 'inicio';
+  $('premios').hidden = page !== 'premios';
+  $('historico').hidden = page !== 'historico';
+  if (page !== currentRoute) {
+    currentRoute = page;
+    if (page !== 'painel') scrollTo(0, 0);
+  }
   if (!active) {
     $('panel-content').replaceChildren();
     panelVersion = undefined;
@@ -561,7 +571,7 @@ function render() {
 }
 
 function updateTab() {
-  const active = location.hash.slice(1) || 'inicio';
+  const active = currentRoute || 'inicio';
   for (const link of document.querySelectorAll('[data-tab]')) {
     if (link.dataset.tab === active) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
