@@ -168,12 +168,14 @@ async function authReturn() {
     if (!result?.session) throw new Error();
     session = result.session;
     sessionStorage.setItem(sessionKey, session);
+    if (hash.get('chat') === 'pending') toast('Conexão com o chat solicitada. Aguarde a confirmação da Twitch no painel.');
+    if (hash.get('chat') === 'error') toast('O login funcionou, mas o chat não foi conectado. Tente novamente no painel.');
   } catch {
     toast('O login não foi concluído. Tente entrar com a Twitch novamente.');
   }
 }
 
-async function login() {
+async function login(chat = false) {
   if (demo) {
     demoProfile = true;
     sessionStorage.setItem(demoProfileKey, 'yes');
@@ -190,7 +192,7 @@ async function login() {
     const verifier = toHex(crypto.getRandomValues(new Uint8Array(32)));
     const hashed = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
     sessionStorage.setItem(verifierKey, verifier);
-    location.assign(api + '/login?' + new URLSearchParams({ challenge: toHex(new Uint8Array(hashed)) }));
+    location.assign(api + '/login?' + new URLSearchParams({ challenge: toHex(new Uint8Array(hashed)), ...(chat === true ? { chat: '1' } : {}) }));
   } catch { toast('Não foi possível iniciar o login. Abra o site pelo HTTPS.'); }
 }
 
@@ -236,7 +238,7 @@ function renderRound() {
   $('join-note').hidden = !viewer;
   $('join').disabled = Boolean(windowError || (!canClaim && (r?.phase !== 'open' || r.joined || r.queuePosition || time(r.endAt) === '00:00')));
   $('leave').hidden = !viewer || r?.phase !== 'open' || !(r?.joined || r?.queuePosition);
-  $('join-note').textContent = canClaim ? 'Confirme sua presença para liberar a roleta dos prêmios.' : `Uma participação gratuita por conta.${r?.waitingCount ? ` ${r.waitingCount} na reserva.` : ''}`;
+  $('join-note').textContent = canClaim ? (data?.chatEnabled ? 'Escreva qualquer mensagem no chat da hestiafps_ ou clique em “Estou aqui!”.' : 'Confirme sua presença para liberar a roleta dos prêmios.') : `Uma participação gratuita por conta.${r?.waitingCount ? ` ${r.waitingCount} na reserva.` : ''}`;
   $('auth').textContent = viewer ? (demo ? 'Sair do teste' : 'Sair da Twitch') : (demo ? 'Usar perfil de teste' : 'Entrar com Twitch');
   $('welcome').hidden = viewer;
   $('hero-auth-label').textContent = demo ? 'Usar perfil de teste' : 'Entrar com Twitch';
@@ -401,8 +403,8 @@ function renderStage() {
     open: ['As inscrições estão abertas', 'Participe para colocar seu nome na roleta.'],
     closed: ['Tudo pronto para girar', 'O sorteio inclui todos os inscritos.'],
     peopleSpin: ['Quem vai ganhar?', 'Sorteando um participante…'],
-    claim: [round?.winner?.name, `Confirmação de presença: ${time(round?.claimAt)} restantes.`],
-    prizeReady: [round?.winner?.name, 'Presença confirmada. É hora de girar os prêmios!'],
+    claim: [round?.winner?.name, `${data?.chatEnabled ? 'Mande qualquer mensagem no chat da hestiafps_ ou confirme no site. ' : ''}Tempo: ${time(round?.claimAt)}.`],
+    prizeReady: [round?.winner?.name, round?.confirmation === 'chat' ? 'Presença confirmada pelo chat! É hora de girar os prêmios.' : 'Presença confirmada. É hora de girar os prêmios!'],
     prizeSpin: [round?.winner?.name, 'Qual prêmio vai levar?'],
     done: revealing ? [round?.winner?.name, 'Finalizando a roleta dos prêmios…'] : round?.result?.cancelled ? ['Prêmio cancelado', 'O resultado permanece no histórico.'] : [round?.result?.prize, `${round?.winner?.name} ganhou!`],
     finished: ['Lista encerrada', 'Abra uma nova rodada para receber participantes.'],
@@ -491,7 +493,7 @@ function renderPanel() {
   const round = data?.round;
   const prizes = data?.prizes || [];
   const afterClaim = round?.phase === 'claim' && time(round.claimAt) === '00:00';
-  const key = JSON.stringify([round?.phase, round?.id, round?.roster, round?.remaining, round?.waitingCount, afterClaim, prizes, data?.history, data?.settings]);
+  const key = JSON.stringify([round?.phase, round?.id, round?.roster, round?.remaining, round?.waitingCount, afterClaim, prizes, data?.history, data?.settings, data?.chatStatus]);
   if (key === panelVersion) return;
   panelVersion = key;
   const roundBox = controlBox('Rodada');
@@ -571,6 +573,15 @@ function renderPanel() {
   obsActions.append(openOverlay, copy);
   obsBox.append(obsActions, create('p', demo ? 'No teste, use outra aba deste navegador. Ao vivo, a tela do OBS usa a lista compartilhada.' : 'Cole o link em uma fonte Navegador do OBS.', 'muted note'));
 
+  const chatBox = controlBox('Confirmação pelo chat');
+  if (demo) chatBox.append(create('p', 'A integração com o chat da Twitch funciona somente no site ao vivo. Use “Simular confirmação” neste teste.', 'muted note'));
+  else {
+    const status = data?.chatStatus || 'off';
+    chatBox.append(create('p', status === 'enabled' ? 'Conectado. Qualquer mensagem da conta sorteada no chat de hestiafps_ durante o prazo confirma sua presença.' : status === 'pending' ? 'Aguardando a Twitch verificar o recebimento das mensagens.' : 'Ative com a conta hestiafps_ para reconhecer as mensagens do chat.', 'muted note'));
+    if (status !== 'enabled') chatBox.append(button(status === 'pending' ? 'Tentar conectar novamente' : 'Ativar confirmação pelo chat', () => login(true), 'primary'));
+    chatBox.append(create('p', 'A Twitch pedirá autorização para ler o chat. O botão “Estou aqui!” continua disponível para o vencedor.', 'muted note'));
+  }
+
   const settingsBox = controlBox('Meta e aparência');
   const settingsForm = create('form', undefined, 'controls');
   field(settingsForm, 'Meta de participantes (0 desliga)', 'goal', { type: 'number', min: 0, max: 1500, value: data?.settings?.goal || 0 });
@@ -584,7 +595,7 @@ function renderPanel() {
   themeLabel.append(themeSelect); settingsForm.append(themeLabel);
   bindForm(settingsForm, 'settings', 'Salvar aparência');
   settingsBox.append(settingsForm);
-  const sections = [roundBox, prizeBox, obsBox, settingsBox];
+  const sections = [roundBox, prizeBox, obsBox, chatBox, settingsBox];
   const entries = data?.history || [];
   const stats = controlBox('Números da live');
   const valid = entries.filter(h => !h.cancelled);
@@ -686,7 +697,7 @@ $('sound').addEventListener('click', () => {
   tickSound();
 });
 $('auth').addEventListener('click', () => (demo ? demoProfile : data?.viewer) ? logout() : login());
-$('hero-auth').addEventListener('click', login);
+$('hero-auth').addEventListener('click', () => login());
 $('join').addEventListener('click', event => {
   if (!(demo ? demoProfile : data?.viewer)) return login();
   perform({ type: data.round?.canClaim ? 'claim' : 'join' }, event.currentTarget);

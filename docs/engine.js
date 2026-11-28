@@ -13,7 +13,7 @@ const MAX_PRIZES = 12;
 const MAX_WAITING = 300;
 
 export function emptyState() {
-  return { round: null, prizes: [], history: [] };
+  return { round: null, prizes: [], history: [], chatStatus: 'off' };
 }
 
 export function demoState(now = Date.now()) {
@@ -108,6 +108,7 @@ export function snapshot(raw, actor, now = Date.now()) {
     claimAt: round.phase === 'claim' ? round.claimAt : 0, count: round.people.length,
     joined, queuePosition: queuePosition < 0 ? 0 : queuePosition + 1, waitingCount: waiting.length,
     canClaim: round.phase === 'claim' && round.winner?.id === actor?.id && now < round.claimAt,
+    confirmation: ['prizeReady', 'prizeSpin', 'done'].includes(round.phase) ? round.confirmation || '' : '',
     winner: ['open', 'closed', 'cancelled', 'peopleSpin'].includes(round.phase) ? null : publicPerson(round.winner),
     result: ['done', 'finished'].includes(round.phase) && round.result ? result(round.result) : null,
     spin, roster: displayRoster.slice(0, admin ? MAX_PEOPLE : 10).map(admin ? personView : publicPerson),
@@ -117,6 +118,8 @@ export function snapshot(raw, actor, now = Date.now()) {
     prizes: admin ? prizes : prizes.filter(prize => prize.stock > 0).map(labelPrize),
     history: history.filter(h => h.revealAt <= now).map(result),
     settings: { theme: ['neon', 'aurora', 'gold'].includes(raw.settings?.theme) ? raw.settings.theme : 'neon', goal: raw.settings?.goal || 0 },
+    chatEnabled: raw.chatStatus === 'enabled',
+    chatStatus: admin ? raw.chatStatus || 'off' : undefined,
     viewer: actor ? { ...publicPerson(actor), login: actor.login, admin } : null,
   };
 }
@@ -148,6 +151,7 @@ export function command(state, action, actor, now = Date.now()) {
   if (action.type === 'claim') {
     require(round?.phase === 'claim' && round.winner.id === actor.id && now < round.claimAt, 'Confirmação indisponível.');
     round.phase = 'prizeReady';
+    round.confirmation = 'site';
     return;
   }
 
@@ -223,6 +227,7 @@ export function command(state, action, actor, now = Date.now()) {
     case 'confirmDemo':
       require(actor.demo && round?.phase === 'claim' && now < round.claimAt, 'Confirmação indisponível.');
       round.phase = 'prizeReady';
+      round.confirmation = 'demo';
       return;
     case 'spinPrize': {
       require(round?.phase === 'prizeReady', 'Aguarde a confirmação do vencedor.');
@@ -267,4 +272,17 @@ export function command(state, action, actor, now = Date.now()) {
     }
     default: throw new Error('Ação desconhecida.');
   }
+}
+
+// Chamado somente pelo webhook autenticado da Twitch, nunca por /action.
+export function confirmFromChat(state, chatterId, channelId, sentAt, ownerId, now = Date.now()) {
+  const round = state.round;
+  settle(round, now);
+  if (state.chatStatus !== 'enabled' || channelId !== ownerId ||
+      round?.phase !== 'claim' || round.winner?.id !== chatterId ||
+      !Number.isFinite(sentAt) || sentAt < round.claimAt - round.claimSeconds * 1000 ||
+      sentAt >= round.claimAt || now > round.claimAt + 10000) return false;
+  round.phase = 'prizeReady';
+  round.confirmation = 'chat';
+  return true;
 }

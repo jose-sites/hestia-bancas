@@ -1,4 +1,4 @@
-import { command, emptyState, snapshot } from '../docs/engine.js';
+import { command, confirmFromChat, emptyState, snapshot } from '../docs/engine.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -42,6 +42,21 @@ async function readJson(request, limit) {
     if (error instanceof RequestError) throw error;
     throw new RequestError(400, 'Solicitação inválida.');
   }
+}
+
+async function readRaw(request, limit) {
+  const reader = request.body?.getReader();
+  if (!reader) throw new RequestError(400, 'Evento inválido.');
+  const buffer = new Uint8Array(limit);
+  let length = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (length + value.byteLength > limit) { await reader.cancel(); throw new RequestError(413, 'Evento muito grande.'); }
+    buffer.set(value, length);
+    length += value.byteLength;
+  }
+  return decoder.decode(buffer.subarray(0, length));
 }
 
 function base64(bytes) {
@@ -92,9 +107,68 @@ async function login(url, env) {
   const authorize = new URL('https://id.twitch.tv/oauth2/authorize');
   authorize.search = new URLSearchParams({
     response_type: 'code', client_id: env.TWITCH_CLIENT_ID, redirect_uri: env.TWITCH_REDIRECT_URI,
-    scope: '', state: await seal('oauth-v2', { challenge, id: crypto.randomUUID(), exp: Date.now() + 600000 }, env),
+    scope: url.searchParams.get('chat') === '1' ? 'user:read:chat user:bot' : '',
+    state: await seal('oauth-v2', { challenge, chat: url.searchParams.get('chat') === '1', id: crypto.randomUUID(), exp: Date.now() + 600000 }, env),
   });
   return redirect(authorize.href);
+}
+
+async function webhookSecret(env) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(env.SESSION_SECRET + ':eventsub-v1')));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function subscribeChat(env) {
+  const credentials = await fetch('https://id.twitch.tv/oauth2/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.TWITCH_CLIENT_ID, client_secret: env.TWITCH_CLIENT_SECRET, grant_type: 'client_credentials' }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!credentials.ok) throw new Error('Não foi possível conectar o chat da Twitch.');
+  const { access_token } = await credentials.json();
+  const callback = new URL('/eventsub', env.TWITCH_REDIRECT_URI).href;
+  const subscription = await fetch('https://api.twitch.tv/helix/eventsub/subscriptions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Client-Id': env.TWITCH_CLIENT_ID, Authorization: `Bearer ${access_token}` },
+    body: JSON.stringify({ type: 'channel.chat.message', version: '1', condition: { broadcaster_user_id: env.TWITCH_OWNER_ID, user_id: env.TWITCH_OWNER_ID }, transport: { method: 'webhook', callback, secret: await webhookSecret(env) } }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!subscription.ok && subscription.status !== 409) throw new Error('A Twitch recusou a assinatura do chat.');
+  return subscription.status;
+}
+
+async function eventsub(request, env) {
+  const id = request.headers.get('Twitch-Eventsub-Message-Id');
+  const timestamp = request.headers.get('Twitch-Eventsub-Message-Timestamp');
+  const signature = request.headers.get('Twitch-Eventsub-Message-Signature');
+  const type = request.headers.get('Twitch-Eventsub-Message-Type');
+  const sentAt = Date.parse(timestamp || '');
+  if (!id || id.length > 200 || !Number.isFinite(sentAt) || Math.abs(Date.now() - sentAt) > 600000 ||
+      !/^sha256=[a-f0-9]{64}$/i.test(signature || '') || Number(request.headers.get('Content-Length')) > 65536) {
+    return json({ error: 'Evento inválido.' }, 403);
+  }
+  const body = await readRaw(request, 65536);
+  const key = await crypto.subtle.importKey('raw', encoder.encode(await webhookSecret(env)), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  const received = Uint8Array.from(signature.slice(7).match(/../g), byte => parseInt(byte, 16));
+  if (!await crypto.subtle.verify('HMAC', key, received, encoder.encode(id + timestamp + body))) return json({ error: 'Assinatura inválida.' }, 403);
+  let payload;
+  try { payload = JSON.parse(body); } catch { return json({ error: 'Evento inválido.' }, 400); }
+  if (payload.subscription?.type !== 'channel.chat.message' || payload.subscription?.version !== '1' ||
+      payload.subscription?.condition?.broadcaster_user_id !== env.TWITCH_OWNER_ID ||
+      payload.subscription?.condition?.user_id !== env.TWITCH_OWNER_ID) return json({ error: 'Canal inválido.' }, 403);
+  if (type === 'webhook_callback_verification') {
+    if (typeof payload.challenge !== 'string' || payload.challenge.length > 500) return json({ error: 'Desafio inválido.' }, 400);
+    await roomRequest(env, 'chat-status', { status: 'enabled' });
+    return new Response(payload.challenge, { status: 200, headers: { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' } });
+  }
+  if (type === 'revocation') {
+    await roomRequest(env, 'chat-status', { status: 'off' });
+    return new Response(null, { status: 204 });
+  }
+  if (type !== 'notification' || !/^\d{1,24}$/.test(payload.event?.chatter_user_id || '') ||
+      payload.event?.broadcaster_user_id !== env.TWITCH_OWNER_ID ||
+      typeof payload.event?.message_id !== 'string') return json({ error: 'Mensagem inválida.' }, 400);
+  const response = await roomRequest(env, 'chat-message', { eventId: id, chatterId: payload.event.chatter_user_id, channelId: payload.event.broadcaster_user_id, sentAt, ownerId: env.TWITCH_OWNER_ID });
+  return response.ok ? new Response(null, { status: 204 }) : response;
 }
 
 async function callback(url, env) {
@@ -115,8 +189,19 @@ async function callback(url, env) {
     if (!/^\d{1,24}$/.test(id) || typeof login !== 'string' || !/^[a-z0-9_]{1,30}$/i.test(login) || typeof display_name !== 'string' || !display_name) throw new Error();
     const avatar = typeof profile_image_url === 'string' && /^https:\/\/[a-z0-9.-]+\.(?:jtvnw\.net|twitchcdn\.net)\//i.test(profile_image_url) ? profile_image_url.slice(0, 500) : '';
     const profile = { id, name: display_name.slice(0, 64), login, avatar };
+    let chat = '';
+    if (oauth.chat) {
+      if (id !== env.TWITCH_OWNER_ID || login.toLowerCase() !== OWNER_LOGIN ||
+          !token.scope?.includes('user:read:chat') || !token.scope?.includes('user:bot')) throw new Error();
+      try {
+        await roomRequest(env, 'chat-status', { status: 'pending' });
+        const status = await subscribeChat(env);
+        if (status === 409) await roomRequest(env, 'chat-status', { status: 'enabled' });
+        chat = 'pending';
+      } catch { await roomRequest(env, 'chat-status', { status: 'off' }); chat = 'error'; }
+    }
     const ticket = await seal('login-ticket', { profile, challenge: oauth.challenge, id: oauth.id, exp: Date.now() + 90000 }, env);
-    destination.hash = new URLSearchParams({ ticket }).toString();
+    destination.hash = new URLSearchParams({ ticket, ...(chat ? { chat } : {}) }).toString();
   } catch {
     destination.hash = 'erro=login';
   }
@@ -143,6 +228,7 @@ async function redeem(request, env) {
 
 async function handle(request, env, url) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+  if (request.method === 'POST' && url.pathname === '/eventsub') return eventsub(request, env);
   if (request.method === 'GET' && url.pathname === '/login') return login(url, env);
   if (request.method === 'GET' && url.pathname === '/oauth/callback') return callback(url, env);
   if (request.method === 'POST' && url.pathname === '/session') return redeem(request, env);
@@ -196,7 +282,7 @@ export class Giro {
   }
 
   async fetch(request) {
-    const { action, actor, id, exp } = await request.json();
+    const { action, actor, id, exp, status, eventId, chatterId, channelId, sentAt, ownerId } = await request.json();
     const path = new URL(request.url).pathname;
     const now = Date.now();
     const sql = this.storage.sql;
@@ -214,6 +300,24 @@ export class Giro {
     }
     const data = sql.exec('SELECT value FROM room WHERE id = 1').toArray()[0];
     const state = data ? JSON.parse(data.value) : emptyState();
+    if (path === '/chat-status') {
+      if (!['off', 'pending', 'enabled'].includes(status)) return json({ error: 'Estado inválido.' }, 400);
+      state.chatStatus = status;
+      sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
+      return json({ ok: true });
+    }
+    if (path === '/chat-message') {
+      if (!eventId || eventId.length > 200 || !/^\d{1,24}$/.test(chatterId || '') ||
+          !/^\d{1,24}$/.test(channelId || '') || !Number.isFinite(sentAt) ||
+          channelId !== ownerId) return json({ error: 'Evento inválido.' }, 400);
+      sql.exec('DELETE FROM session_marks WHERE expires <= ?', now);
+      const key = 'event:' + eventId;
+      if (sql.exec('SELECT id FROM session_marks WHERE id = ?', key).toArray().length) return json({ ok: true, duplicate: true });
+      sql.exec('INSERT INTO session_marks (id, expires) VALUES (?, ?)', key, now + 600000);
+      const confirmed = confirmFromChat(state, chatterId, channelId, sentAt, ownerId, now);
+      if (confirmed) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
+      return json({ ok: true, confirmed });
+    }
     if (action) {
       try { command(state, action, actor, now); }
       catch (error) { return json({ error: error.message }, 409); }
