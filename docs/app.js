@@ -36,7 +36,6 @@ let currentRoute;
 let wheelRevealUntil = 0;
 let revealSpinKey;
 let historyQuery = '';
-let historyFilter = 'all';
 let historyLimit = 20;
 
 document.body.classList.toggle('obs', obs);
@@ -143,7 +142,7 @@ async function perform(action, trigger) {
       renderRoute();
       $('stage').scrollIntoView({ behavior: reduced.matches ? 'auto' : 'smooth', block: 'nearest' });
     }
-    if (action.type === 'join') toast(next.round?.queuePosition ? 'Você entrou na fila de reserva!' : 'Seu nome entrou na rodada!');
+    if (action.type === 'join') toast('Inscrição enviada para análise. Aguarde a aprovação da Hestia.');
     if (action.type === 'claim') toast('Presença confirmada. Aguarde a roleta dos prêmios!');
   } catch (error) {
     if (!$('private-panel').hidden) $('panel-error').textContent = error.message;
@@ -233,12 +232,12 @@ function renderRound() {
   }
   $('countdown').textContent = r?.phase === 'open' ? time(r.endAt) : r?.phase === 'claim' ? time(r.claimAt) : '';
   const canClaim = r?.canClaim && time(r.claimAt) !== '00:00';
-  $('join').textContent = canClaim ? 'Estou aqui!' : r?.queuePosition ? `Fila de reserva · posição ${r.queuePosition}` : r?.joined ? 'Participação confirmada' : 'Participar da rodada';
+  $('join').textContent = canClaim ? 'Estou aqui!' : r?.participantStatus === 'pending' ? 'Inscrição em análise' : r?.participantStatus === 'rejected' ? 'Inscrição não aprovada' : r?.queuePosition ? `Fila de reserva · posição ${r.queuePosition}` : r?.joined ? 'Participação aprovada' : 'Solicitar participação';
   $('join').hidden = !viewer;
   $('join-note').hidden = !viewer;
-  $('join').disabled = Boolean(windowError || (!canClaim && (r?.phase !== 'open' || r.joined || r.queuePosition || time(r.endAt) === '00:00')));
-  $('leave').hidden = !viewer || r?.phase !== 'open' || !(r?.joined || r?.queuePosition);
-  $('join-note').textContent = canClaim ? (data?.chatEnabled ? 'Escreva qualquer mensagem no chat da hestiafps_ ou clique em “Estou aqui!”.' : 'Confirme sua presença para liberar a roleta dos prêmios.') : `Uma participação gratuita por conta.${r?.waitingCount ? ` ${r.waitingCount} na reserva.` : ''}`;
+  $('join').disabled = Boolean(windowError || (!canClaim && (r?.phase !== 'open' || r?.participantStatus !== 'none' || time(r.endAt) === '00:00')));
+  $('leave').hidden = !viewer || r?.phase !== 'open' || !['pending', 'approved', 'waiting'].includes(r?.participantStatus);
+  $('join-note').textContent = canClaim ? (data?.chatEnabled ? 'Escreva qualquer mensagem no chat da hestiafps_ ou clique em “Estou aqui!”.' : 'Confirme sua presença para liberar a roleta dos prêmios.') : 'Uma solicitação por conta. A apresentadora analisa antes do sorteio.';
   $('auth').textContent = viewer ? (demo ? 'Sair do teste' : 'Sair da Twitch') : (demo ? 'Usar perfil de teste' : 'Entrar com Twitch');
   $('welcome').hidden = viewer;
   $('hero-auth-label').textContent = demo ? 'Usar perfil de teste' : 'Entrar com Twitch';
@@ -427,7 +426,7 @@ function renderStage() {
 let publicVersion;
 function renderPublic() {
   document.body.dataset.theme = data?.settings?.theme || 'neon';
-  const key = JSON.stringify([data?.prizes, data?.history, historyQuery, historyFilter, historyLimit]);
+  const key = JSON.stringify([data?.prizes, data?.history, historyQuery, historyLimit]);
   if (key === publicVersion) return;
   publicVersion = key;
   const prizes = data?.prizes.filter(p => p.stock > 0) || [];
@@ -441,11 +440,8 @@ function renderPublic() {
     card.append(title, create('span', `${prize.stock} em estoque · ${chance}`, 'muted'));
     return card;
   }) : [create('div', 'Os prêmios da próxima rodada aparecem aqui.', 'empty muted')]));
-  const matching = (data?.history || []).filter(entry => {
-    const state = entry.cancelled ? 'cancelled' : entry.delivered ? 'delivered' : 'pending';
-    return (historyFilter === 'all' || historyFilter === state) &&
-      `${entry.person.name} ${entry.prize}`.toLocaleLowerCase('pt-BR').includes(historyQuery.toLocaleLowerCase('pt-BR'));
-  });
+  const matching = (data?.history || []).filter(entry =>
+    `${entry.person.name} ${entry.prize}`.toLocaleLowerCase('pt-BR').includes(historyQuery.toLocaleLowerCase('pt-BR')));
   const winners = matching.slice(0, historyLimit);
   $('history-more').hidden = matching.length <= historyLimit;
   $('history-list').replaceChildren(...(winners.length ? winners.map(entry => {
@@ -453,11 +449,10 @@ function renderPublic() {
     const person = create('div', undefined, 'person');
     const info = create('div');
     info.append(create('strong', entry.person.name), create('span', entry.prize, 'muted'));
-    if (entry.cancelled && entry.reason) info.append(create('small', `Motivo: ${entry.reason}`, 'muted'));
     person.append(avatar(entry.person), info);
-    row.append(person, create('span', entry.cancelled ? 'Cancelado' : entry.delivered ? 'Entregue' : 'Entrega pendente', 'delivery' + (entry.delivered ? ' done' : '')));
+    row.append(person);
     return row;
-  }) : [create('div', matching.length ? 'Nenhum resultado nesta página.' : 'Nenhum sorteio corresponde à busca.', 'empty muted')]));
+  }) : [create('div', historyQuery ? 'Nenhum vencedor corresponde à busca.' : 'A Hestia ainda não publicou vencedores no histórico.', 'empty muted')]));
 }
 
 function controlBox(title) {
@@ -493,7 +488,7 @@ function renderPanel() {
   const round = data?.round;
   const prizes = data?.prizes || [];
   const afterClaim = round?.phase === 'claim' && time(round.claimAt) === '00:00';
-  const key = JSON.stringify([round?.phase, round?.id, round?.roster, round?.remaining, round?.waitingCount, afterClaim, prizes, data?.history, data?.settings, data?.chatStatus]);
+  const key = JSON.stringify([round?.phase, round?.id, round?.roster, round?.pending, round?.rejected, round?.remaining, round?.waitingCount, afterClaim, prizes, data?.history, data?.settings, data?.chatStatus]);
   if (key === panelVersion) return;
   panelVersion = key;
   const roundBox = controlBox('Rodada');
@@ -513,7 +508,7 @@ function renderPanel() {
     }
     if (round?.phase === 'done') roundBox.append(run('Encerrar lista desta rodada', { type: 'finish' }, 'quiet'));
   } else {
-    roundBox.append(create('p', `${round.title} · ${round.count} inscritos`, 'muted'));
+    roundBox.append(create('p', `${round.title} · ${round.count} aprovados · ${round.pendingCount || 0} em análise`, 'muted'));
     if (round.phase === 'open') actions.append(run('Fechar inscrições', { type: 'close' }, 'primary'));
     if (round.phase === 'closed' || afterClaim) actions.append(run(afterClaim ? 'Sortear outra pessoa' : 'Girar participantes', { type: 'spinPeople' }, 'primary'));
     if (round.phase === 'claim' && !afterClaim) {
@@ -522,14 +517,36 @@ function renderPanel() {
     }
     if (round.phase === 'prizeReady') actions.append(run('Girar prêmios', { type: 'spinPrize' }, 'primary'));
     if (['open', 'closed', 'claim', 'prizeReady'].includes(round.phase)) actions.append(run('Cancelar rodada', { type: 'cancel' }, 'quiet danger'));
+    if (['open', 'closed'].includes(round.phase)) actions.append(button('Limpar todos os inscritos', event => {
+      if (confirm('Retirar todas as pessoas aprovadas, em análise e na fila desta rodada?')) perform({ type: 'clearParticipants' }, event.currentTarget);
+    }, 'quiet danger'));
     roundBox.append(actions);
+    if (['open', 'closed'].includes(round.phase) && round.pending?.length) {
+      const review = controlBox(`Solicitações em análise (${round.pending.length})`);
+      review.append(run('Aprovar todos', { type: 'approveAll' }, 'primary'));
+      for (const person of round.pending) {
+        const row = create('div', undefined, 'manage-row');
+        row.append(create('span', person.name), run('Aprovar', { type: 'approvePerson', id: person.id }, 'quiet'), run('Recusar', { type: 'rejectPerson', id: person.id }, 'quiet danger'));
+        review.append(row);
+      }
+      roundBox.append(review);
+    }
+    if (['open', 'closed'].includes(round.phase) && round.rejected?.length) {
+      const details = create('details'); details.append(create('summary', `${round.rejected.length} inscrições recusadas`));
+      for (const person of round.rejected) {
+        const row = create('div', undefined, 'manage-row');
+        row.append(create('span', person.name), run('Reconsiderar', { type: 'reconsiderPerson', id: person.id }, 'quiet'));
+        details.append(row);
+      }
+      roundBox.append(details);
+    }
     if (round.roster.length) {
       const details = create('details');
       details.append(create('summary', 'Ver participantes'));
       const list = create('ul', undefined, 'roster');
       list.append(...round.roster.map(p => {
         const row = create('li', p.name);
-        if (['open', 'closed'].includes(round.phase) && p.id) row.append(run('Retirar', { type: 'removePerson', id: p.id }, 'quiet danger'));
+        if (['open', 'closed'].includes(round.phase) && p.id) row.append(run('Desaprovar', { type: 'removePerson', id: p.id }, 'quiet danger'));
         return row;
       }));
       details.append(list);
@@ -611,13 +628,16 @@ function renderPanel() {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }, 'quiet'));
   sections.push(stats);
-  const deliveries = data?.history.slice(0, 20) || [];
+  const deliveries = data?.history || [];
   if (deliveries.length) {
     const deliveryBox = controlBox('Entregas e resultados');
-    for (const h of deliveries) {
+    const older = create('details');
+    older.append(create('summary', `Ver outros ${Math.max(0, deliveries.length - 20)} resultados`));
+    for (const [index, h] of deliveries.entries()) {
       const row = create('div', undefined, 'manage-row');
       row.append(create('span', `${h.person.name} · ${h.prize} · ${h.cancelled ? 'Cancelado' : h.delivered ? 'Entregue' : 'Pendente'}`));
       const controls = create('div', undefined, 'delivery-actions');
+      if (!h.cancelled) controls.append(run(h.published ? 'Retirar do histórico' : 'Publicar no histórico', { type: h.published ? 'unpublishResult' : 'publishResult', id: h.id }, 'quiet'));
       if (h.delivered && !h.cancelled) controls.append(run('Reabrir entrega', { type: 'reopenDelivery', id: h.id }, 'quiet'));
       if (!h.delivered && !h.cancelled) {
         controls.append(run('Marcar entregue', { type: 'deliver', id: h.id }, 'quiet'));
@@ -627,8 +647,9 @@ function renderPanel() {
         }, 'quiet danger'));
       }
       row.append(controls);
-      deliveryBox.append(row);
+      (index < 20 ? deliveryBox : older).append(row);
     }
+    if (deliveries.length > 20) deliveryBox.append(older);
     sections.push(deliveryBox);
   }
   if (demo) sections.push(button('Reiniciar demonstração', () => {
@@ -704,7 +725,6 @@ $('join').addEventListener('click', event => {
 });
 $('leave').addEventListener('click', event => perform({ type: 'leave' }, event.currentTarget));
 $('history-search').addEventListener('input', event => { historyQuery = event.target.value.trim(); historyLimit = 20; renderPublic(); });
-$('history-filter').addEventListener('change', event => { historyFilter = event.target.value; historyLimit = 20; renderPublic(); });
 $('history-more').addEventListener('click', () => { historyLimit += 20; renderPublic(); });
 addEventListener('hashchange', render);
 if (demo) addEventListener('storage', event => { if (event.key === demoKey) refresh(); });
