@@ -243,11 +243,13 @@ body.obs .hero {
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: clamp(3.5rem, 8vh, 6rem) 1.25rem;
 }
 body.obs .stage {
   width: min(100%, 52rem);
+  justify-self: center;
   padding: 1rem 1.25rem;
   border: 0;
   border-radius: 18px;
