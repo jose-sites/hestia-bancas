@@ -233,3 +233,34 @@ body[data-theme="aurora"] { --purple:#8ee8ed; --pink:#77b9ff; --mint:#a8f6c5; --
 body[data-theme="aurora"] .stage { background:radial-gradient(ellipse at 50% 52%,#12667c,#15334e 65%,#101f35); }
 body[data-theme="gold"] { --purple:#e9bca2; --pink:#ffb994; --mint:#ffe4a2; --gold:#ffd278; --bg:#1b101b; }
 body[data-theme="gold"] .stage { background:radial-gradient(ellipse at 50% 52%,#7e4b47,#392238 65%,#241724); }
+
+/* A cena do OBS usa o banner aprovado como fundo da roleta. */
+body.obs {
+  min-height: 100vh;
+  background: #0d0619 url('./obs-banner.png') center center / cover no-repeat fixed;
+}
+body.obs .hero {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(3.5rem, 8vh, 6rem) 1.25rem;
+}
+body.obs .stage {
+  width: min(100%, 52rem);
+  padding: 1rem 1.25rem;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  box-shadow: none;
+}
+body.obs .stage::before { display: none; }
+body.obs .stage-top { background: #13091caa; border: 1px solid #b77de070; border-radius: 10px; padding: .45rem .7rem; }
+body.obs .steps { background: #13091cdd; }
+body.obs .stage-bottom { background: #13091cba; border: 1px solid #b77de070; border-radius: 12px; padding: .4rem .85rem; }
+body.obs .wheel-area { width: min(100%, 62vh); }
+@media(max-aspect-ratio:1/1) {
+  body.obs .hero { padding: 5.5rem .5rem 2rem; }
+  body.obs .stage { padding: .5rem; }
+  body.obs .wheel-area { width: min(100%, 55vh); }
+}
