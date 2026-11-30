@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=obs-center-2">
-  <script src="./app.js" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=wheel-all-3">
+  <script src="./app.js?v=wheel-all-3" type="module"></script>
 </head>
 <body>
   <header class="topbar">
@@ -54,6 +54,7 @@
           <div class="wheel" id="wheel" role="img" aria-label="Roleta dos participantes"><canvas id="disc" width="900" height="900"></canvas><span class="hub" aria-hidden="true">H</span><span class="pointer" aria-hidden="true"></span></div>
         </div>
         <div class="stage-bottom" aria-live="polite"><strong id="stage-label">Aguardando o sorteio</strong><span id="stage-note">Os nomes aparecem na tela antes do giro.</span></div>
+        <details id="participant-details" class="participant-details" hidden><summary id="participants-summary">Ver participantes aprovados</summary><div id="participant-list" class="participant-list"></div><p class="muted note">Quem solicitou entrada aparece depois da aprovação pela Hestia.</p></details>
         <div class="confetti" id="confetti" aria-hidden="true"></div>
       </section>
     </section>

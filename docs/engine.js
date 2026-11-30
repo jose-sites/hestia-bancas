@@ -7,6 +7,15 @@ export function wheelTarget(entries, index) {
   const center = (before + (entries[index].weight || 1) / 2) / total * Math.PI * 2;
   return (Math.PI * 2 - center) % (Math.PI * 2);
 }
+export function spinProgress(elapsed, duration = SPIN_MS) {
+  const progress = Math.min(1, Math.max(0, elapsed / duration));
+  return 1 - (1 - progress) ** 4;
+}
+export function spinAngle(entries, index, startAngle, elapsed, turns = 5) {
+  const target = wheelTarget(entries, index);
+  const distance = ((target - startAngle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  return startAngle + (Math.PI * 2 * turns + distance) * spinProgress(elapsed);
+}
 export const DEMO_USER = { id: 'demo', name: 'Você', login: 'demo' };
 const MAX_PEOPLE = 1500;
 const MAX_PRIZES = 12;
@@ -104,14 +113,12 @@ export function snapshot(raw, actor, now = Date.now()) {
   const participantStatus = joined ? 'approved' : queuePosition >= 0 ? 'waiting' : pending.some(p => p.id === actor?.id) ? 'pending' : rejected.some(p => p.id === actor?.id) ? 'rejected' : 'none';
   const displayRoster = round?.people.filter(p => !round.skipped.includes(p.id)) || [];
   const storedSpin = round?.spin;
-  const spinning = ['peopleSpin', 'prizeSpin'].includes(round?.phase);
   let spin = null;
   if (storedSpin) {
     const entries = storedSpin.stage === 'people'
-      ? (spinning ? (storedSpin.visibleEntries || displayRoster.slice(0, 10)) : storedSpin.entries).map(publicPerson)
+      ? storedSpin.entries.map(publicPerson)
       : storedSpin.entries.map(({ name, weight }) => ({ name, weight }));
-    spin = { stage: storedSpin.stage, start: storedSpin.start, entries };
-    if (!spinning) spin.index = storedSpin.index;
+    spin = { stage: storedSpin.stage, start: storedSpin.start, entries, index: storedSpin.index };
   }
   if (round?.phase === 'prizeSpin') {
     const stockBeforeSpin = new Map(storedSpin.entries.map(prize => [prize.id, prize.stock]));
@@ -135,7 +142,7 @@ export function snapshot(raw, actor, now = Date.now()) {
     confirmation: ['prizeReady', 'prizeSpin', 'done'].includes(round.phase) ? round.confirmation || '' : '',
     winner: ['open', 'closed', 'cancelled', 'peopleSpin'].includes(round.phase) ? null : publicPerson(round.winner),
     result: ['done', 'finished'].includes(round.phase) && round.result ? result(round.result) : null,
-    spin, roster: displayRoster.slice(0, admin ? MAX_PEOPLE : 10).map(admin ? personView : publicPerson),
+    spin, roster: displayRoster.slice(0, MAX_PEOPLE).map(admin ? personView : publicPerson),
   };
   return {
     serverTime: now, round: visibleRound,
@@ -286,11 +293,8 @@ export function command(state, action, actor, now = Date.now()) {
       round.skipped = skipped;
       round.result = null;
       const winner = pool[randomIndex(pool.length)];
-      const visibleEntries = pool.slice(0, 10);
-      const entries = [...visibleEntries];
-      if (!entries.some(p => p.id === winner.id)) entries[9] = winner;
       round.winner = winner;
-      round.spin = { stage: 'people', start: now, entries, visibleEntries, index: entries.findIndex(p => p.id === winner.id) };
+      round.spin = { stage: 'people', start: now, entries: pool, index: pool.findIndex(p => p.id === winner.id) };
       round.claimAt = now + SPIN_MS + round.claimSeconds * 1000;
       round.phase = 'peopleSpin';
       return;

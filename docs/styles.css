@@ -266,3 +266,8 @@ body.obs .wheel-area { width: min(100%, 62vh); }
   body.obs .stage { padding: .5rem; }
   body.obs .wheel-area { width: min(100%, 55vh); }
 }
+.participant-details { width:100%; border-top:1px solid #ba87e155; padding:.55rem .35rem 0; }
+.participant-details summary { cursor:pointer; color:#e5d1f6; font-size:.86rem; font-weight:700; }
+.participant-list { display:flex; flex-wrap:wrap; gap:.4rem; max-height:11rem; overflow:auto; padding:.7rem 0 .3rem; }
+.participant-list span { padding:.25rem .5rem; background:#160c24; border:1px solid #654385; border-radius:7px; font-size:.8rem; overflow-wrap:anywhere; }
+body.obs .participant-details { display:none; }

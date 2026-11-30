@@ -1,5 +1,5 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot, wheelTarget } from './engine.js';
+import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=wheel-all-3';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -26,7 +26,6 @@ let session = api ? sessionStorage.getItem(sessionKey) : null;
 let requestVersion = 0;
 let mutating = false;
 let wheelVersion;
-let previousSpinStart;
 let wheelFrame = 0;
 let revealTimer;
 let celebrated;
@@ -272,7 +271,7 @@ function draw(segments) {
     context.closePath();
     context.fillStyle = COLORS[index % COLORS.length];
     context.fill();
-    context.lineWidth = 5;
+    context.lineWidth = segments.length > 100 ? .7 : segments.length > 30 ? 2 : 5;
     context.strokeStyle = '#312045';
     context.stroke();
     if (entry.name && arc > 0.085) {
@@ -337,39 +336,34 @@ function wheel(segments, spin) {
   if (!spin) {
     canvas.style.transform = `rotate(${target}rad)`;
     canvas.dataset.angle = String(target);
-    previousSpinStart = undefined;
     wheelRevealUntil = 0;
     return false;
   }
-  const finishing = spin.index !== undefined;
-  const wasSpinning = previousSpinStart === spin.start;
-  const replayOnObs = finishing && obs && !wasSpinning && Date.now() - (spin.start - offset) < 12000;
-  previousSpinStart = spin.start;
-  const starting = wasSpinning ? Number(canvas.dataset.angle) || 0 : .22;
+  const hasTarget = Number.isInteger(spin.index) && spin.index >= 0 && spin.index < entries.length;
   const clock = Date.now();
-  const duration = finishing ? (replayOnObs ? SPIN_MS : wasSpinning ? 1900 : 0) : 0;
-  const distance = ((target - starting) % TAU + TAU) % TAU;
-  const travel = finishing ? TAU * (replayOnObs ? 5 : wasSpinning ? 2 : 0) + distance : 0;
+  const elapsed = clock - (spin.start - offset);
+  const playSpin = hasTarget && (elapsed < SPIN_MS || obs && elapsed < 12000);
+  const starting = Number(canvas.dataset.angle) || .22;
+  const startClock = playSpin ? clock : clock - SPIN_MS;
   const animateWheel = obs || !reduced.matches;
-  if (finishing && duration && animateWheel) {
-    wheelRevealUntil = clock + duration;
+  if (playSpin && animateWheel) {
+    wheelRevealUntil = startClock + SPIN_MS;
     revealSpinKey = String(spin.start);
-    setTimeout(() => { if (revealSpinKey === String(spin.start)) renderStage(); }, duration + 50);
+    setTimeout(() => { if (revealSpinKey === String(spin.start)) renderStage(); }, wheelRevealUntil - clock + 50);
   } else wheelRevealUntil = 0;
   let lastTick = -1;
   function animate() {
-    const elapsed = Date.now() - clock;
-    const progress = duration ? Math.min(1, Math.max(0, elapsed / duration)) : 1;
-    const distanceTravelled = finishing ? travel * (1 - (1 - progress) ** 3) :
-      Math.max(0, Date.now() - (spin.start - offset)) * TAU * 3 / SPIN_MS;
-    const angle = (starting + distanceTravelled) % TAU;
-    const visible = animateWheel ? angle : target;
+    const elapsed = Date.now() - startClock;
+    const progress = spinProgress(elapsed);
+    const angle = hasTarget ? spinAngle(entries, spin.index, starting, elapsed) :
+      starting + Math.max(0, elapsed) * TAU * 3 / SPIN_MS;
+    const visible = animateWheel && hasTarget ? angle : hasTarget ? target : angle;
     canvas.style.transform = `rotate(${visible}rad)`;
-    canvas.dataset.angle = String(visible);
-    const tick = Math.floor((starting + distanceTravelled) * entries.length / TAU);
-    if (lastTick >= 0 && tick !== lastTick && progress > .05) tickSound();
+    canvas.dataset.angle = String(((visible % TAU) + TAU) % TAU);
+    const tick = Math.floor(visible * Math.min(entries.length, 24) / TAU);
+    if (lastTick >= 0 && tick !== lastTick && progress > .05 && progress < .95) tickSound();
     lastTick = tick;
-    if ((!finishing || progress < 1) && animateWheel) wheelFrame = requestAnimationFrame(animate);
+    if ((!hasTarget || progress < 1) && animateWheel) wheelFrame = requestAnimationFrame(animate);
   }
   animate();
   return Date.now() < wheelRevealUntil;
@@ -395,7 +389,7 @@ function renderStage() {
   const showPrizes = ['prizeReady', 'prizeSpin', 'done'].includes(phase);
   const spin = (!showPrizes && round?.spin?.stage === 'people') || (showPrizes && round?.spin?.stage === 'prize') ? round.spin : null;
   const publicPrizes = data?.prizes.filter(p => p.stock > 0).map(p => ({ id: p.id, name: p.mystery ? 'Prêmio misterioso' : p.name, weight: p.weight })) || [];
-  const revealing = wheel(spin?.entries || (showPrizes ? publicPrizes : round?.roster.slice(0, 10)) || [], spin);
+  const revealing = wheel(spin?.entries || (showPrizes ? publicPrizes : round?.roster) || [], spin);
   $('wheel').setAttribute('aria-label', showPrizes ? 'Roleta dos prêmios' : 'Roleta dos participantes');
   $('people-step').classList.toggle('current', !showPrizes);
   $('prize-step').classList.toggle('current', showPrizes);
@@ -403,7 +397,7 @@ function renderStage() {
     open: ['As inscrições estão abertas', 'Participe para colocar seu nome na roleta.'],
     closed: ['Tudo pronto para girar', 'O sorteio inclui todos os inscritos.'],
     peopleSpin: ['Quem vai ganhar?', 'Sorteando um participante…'],
-    claim: [round?.winner?.name, `${data?.chatEnabled ? 'Mande qualquer mensagem no chat da hestiafps_ ou confirme no site. ' : ''}Tempo: ${time(round?.claimAt)}.`],
+    claim: revealing ? ['Quem vai ganhar?', 'A roleta está desacelerando.'] : [round?.winner?.name, `${data?.chatEnabled ? 'Mande qualquer mensagem no chat da hestiafps_ ou confirme no site. ' : ''}Tempo: ${time(round?.claimAt)}.`],
     prizeReady: [round?.winner?.name, round?.confirmation === 'chat' ? 'Presença confirmada pelo chat! É hora de girar os prêmios.' : 'Presença confirmada. É hora de girar os prêmios!'],
     prizeSpin: [round?.winner?.name, 'Qual prêmio vai levar?'],
     done: revealing ? [round?.winner?.name, 'Finalizando a roleta dos prêmios…'] : round?.result?.cancelled ? ['Prêmio cancelado', 'O resultado permanece no histórico.'] : [round?.result?.prize, `${round?.winner?.name} ganhou!`],
@@ -416,12 +410,24 @@ function renderStage() {
   if (label.dataset.key !== labelKey) {
     label.dataset.key = labelKey;
     label.replaceChildren(document.createTextNode(title || ''));
-    if (round?.winner && ['claim', 'prizeReady', 'prizeSpin', 'done'].includes(phase)) {
+    if (round?.winner && !(phase === 'claim' && revealing) && ['claim', 'prizeReady', 'prizeSpin', 'done'].includes(phase)) {
       label.prepend(avatar(round.winner));
     }
   }
   $('stage-note').textContent = note;
   if (round?.result && !revealing) celebrate(round.result);
+}
+
+let rosterVersion;
+function renderRoster() {
+  const round = data?.round;
+  const names = round?.roster || [];
+  const key = JSON.stringify([round?.id, names]);
+  if (key === rosterVersion) return;
+  rosterVersion = key;
+  $('participant-details').hidden = !names.length;
+  $('participants-summary').textContent = `Ver todos os ${names.length} participantes aprovados`;
+  $('participant-list').replaceChildren(...names.map(person => create('span', person.name)));
 }
 
 let publicVersion;
@@ -727,6 +733,7 @@ function render() {
   renderStage();
   if (!obs) {
     renderPublic();
+    renderRoster();
     renderPanel();
   }
 }
