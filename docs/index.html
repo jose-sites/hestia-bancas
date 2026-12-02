@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=wheel-all-3">
-  <script src="./app.js?v=wheel-all-3" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=contact-1">
+  <script src="./app.js?v=contact-1" type="module"></script>
 </head>
 <body>
   <header class="topbar">
@@ -59,6 +59,11 @@
       </section>
     </section>
     <div class="flow-strip" aria-label="Como funciona"><div><span>01</span><strong>Entre com a Twitch</strong></div><div><span>02</span><strong>Confirme se for sorteado</strong></div><div><span>03</span><strong>Descubra seu prêmio</strong></div></div>
+    <section id="my-deliveries" class="section delivery-contact" aria-labelledby="my-deliveries-heading" hidden>
+      <div class="section-head"><div><span class="eyebrow">SÓ VOCÊ VÊ</span><h2 id="my-deliveries-heading">Receber seu prêmio</h2></div>
+        <p>Informe em particular o e-mail usado na plataforma. Ele não aparece no histórico nem na tela da live.</p></div>
+      <div id="my-deliveries-list" class="delivery-contact-list"></div>
+    </section>
     <section id="premios" class="section" aria-labelledby="prizes-heading">
       <div class="section-head"><div><span class="eyebrow">SEGUNDA ROLETA</span><h2 id="prizes-heading">O que tá valendo</h2></div><p>Os prêmios disponíveis e a chance de cada um no próximo giro.</p></div>
       <div id="prize-list" class="prize-list"></div>

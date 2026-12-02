@@ -1,5 +1,5 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=wheel-all-3';
+import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=contact-1';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -144,6 +144,8 @@ async function perform(action, trigger) {
     }
     if (action.type === 'join') toast('Inscrição enviada para análise. Aguarde a aprovação da Hestia.');
     if (action.type === 'claim') toast('Presença confirmada. Aguarde a roleta dos prêmios!');
+    if (action.type === 'saveContact') toast('E-mail recebido. A Hestia já pode preparar sua entrega.');
+    if (action.type === 'setDeliveryContact') toast('Dados da entrega atualizados.');
   } catch (error) {
     if (!$('private-panel').hidden) $('panel-error').textContent = error.message;
     else toast(error.message);
@@ -414,7 +416,10 @@ function renderStage() {
       label.prepend(avatar(round.winner));
     }
   }
-  $('stage-note').textContent = note;
+  const contactNeeded = data?.myDeliveries?.some(entry => entry.id === round?.result?.id && entry.platform && !entry.contactEmail);
+  $('stage-note').textContent = contactNeeded
+    ? `Prêmio confirmado! Envie o e-mail da plataforma pelo formulário abaixo${data?.chatEnabled ? ' ou no chat da Twitch' : ''}.`
+    : note;
   if (round?.result && !revealing) celebrate(round.result);
 }
 
@@ -460,6 +465,39 @@ function renderPublic() {
     row.append(person);
     return row;
   }) : [create('div', historyQuery ? 'Nenhum vencedor corresponde à busca.' : 'A Hestia ainda não publicou vencedores no histórico.', 'empty muted')]));
+}
+
+let deliveryContactVersion;
+function renderDeliveryContacts() {
+  const items = data?.myDeliveries || [];
+  const key = JSON.stringify(items);
+  if (key === deliveryContactVersion) return;
+  deliveryContactVersion = key;
+  $('my-deliveries-list').replaceChildren(...items.map(entry => {
+    const card = create('article', undefined, 'contact-card');
+    card.append(create('strong', entry.prize), create('span',
+      entry.platform ? `Plataforma: ${entry.platform}` : 'Aguarde a Hestia informar a plataforma.', 'muted'));
+    if (entry.contactEmail) card.append(create('p', `E-mail salvo: ${entry.contactEmail} · ${entry.contactProvider || 'Outro provedor'}`, 'contact-saved'));
+    if (entry.platform) {
+      const form = create('form', undefined, 'contact-form');
+      const label = create('label', `E-mail da conta na ${entry.platform}`);
+      const input = create('input');
+      Object.assign(input, { type: 'text', inputMode: 'email', name: 'email', required: true, maxLength: 254,
+        autocomplete: 'email', spellcheck: false, placeholder: 'voce@exemplo.com', value: entry.contactEmail || '' });
+      label.append(input);
+      const submit = create('button', entry.contactEmail ? 'Atualizar e-mail' : 'Enviar e-mail', 'button primary');
+      submit.type = 'submit';
+      form.append(label, submit);
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        perform({ type: 'saveContact', id: entry.id, email: input.value }, submit);
+      });
+      card.append(form, create('p', data?.chatEnabled
+        ? 'Você também pode mandar o e-mail no chat da Twitch até 30 minutos depois do resultado. Use a mesma conta que ganhou.'
+        : 'A confirmação automática pelo chat está desligada. Envie pelo formulário ou fale com a Hestia.', 'muted note'));
+    }
+    return card;
+  }));
 }
 
 function controlBox(title) {
@@ -569,6 +607,7 @@ function renderPanel() {
   if (editable) {
     const form = create('form', undefined, 'controls');
     field(form, 'Nome', 'name', { type: 'text', maxLength: 60, placeholder: 'Ex.: VIP no Minecraft' });
+    field(form, 'Plataforma para entrega por e-mail (opcional)', 'platform', { type: 'text', maxLength: 60, placeholder: 'Ex.: Lucro Play' });
     field(form, 'Estoque', 'stock', { type: 'number', min: 1, max: 99, value: 1 });
     field(form, 'Peso', 'weight', { type: 'number', min: 1, max: 100, value: 1 });
     field(form, 'Mistério', 'mystery', { type: 'checkbox' });
@@ -578,7 +617,7 @@ function renderPanel() {
   const prizeList = create('div', undefined, 'panel-prizes');
   for (const p of prizes) {
     const row = create('div', undefined, 'manage-row');
-    row.append(create('span', `${p.name} · ${p.stock} em estoque${p.mystery ? ' · mistério' : ''}`));
+    row.append(create('span', `${p.name}${p.platform ? ' · ' + p.platform : ''} · ${p.stock} em estoque${p.mystery ? ' · mistério' : ''}`));
     if (editable) row.append(run('Remover', { type: 'removePrize', id: p.id }, 'quiet danger'));
     prizeList.append(row);
   }
@@ -653,8 +692,14 @@ function renderPanel() {
     older.append(create('summary', `Ver outros ${Math.max(0, deliveries.length - 20)} resultados`));
     for (const [index, h] of deliveries.entries()) {
       const row = create('div', undefined, 'manage-row');
-      row.append(create('span', `${h.person.name} · ${h.prize} · ${h.cancelled ? 'Cancelado' : h.delivered ? 'Entregue' : 'Pendente'}`));
+      row.append(create('span', `${h.person.name} · ${h.prize}${h.platform ? ' · ' + h.platform : ''} · ${h.cancelled ? 'Cancelado' : h.delivered ? 'Entregue' : 'Pendente'}${h.contactEmail ? ' · E-mail: ' + h.contactEmail + ' (' + (h.contactProvider || 'Outro provedor') + ')' : ''}`));
       const controls = create('div', undefined, 'delivery-actions');
+      if (!h.cancelled) controls.append(button('E-mail / plataforma', event => {
+        const platform = prompt(`Plataforma do prêmio de ${h.person.name} (deixe vazio se não exige e-mail):`, h.platform || '');
+        if (platform === null) return;
+        const email = prompt(`E-mail de ${h.person.name} nessa plataforma (vazio para aguardar):`, h.contactEmail || '');
+        if (email !== null) perform({ type: 'setDeliveryContact', id: h.id, platform, email }, event.currentTarget);
+      }, 'quiet'));
       if (!h.cancelled) controls.append(run(h.published ? 'Retirar do histórico' : 'Publicar no histórico', { type: h.published ? 'unpublishResult' : 'publishResult', id: h.id }, 'quiet'));
       if (h.delivered && !h.cancelled) controls.append(run('Reabrir entrega', { type: 'reopenDelivery', id: h.id }, 'quiet'));
       if (!h.delivered && !h.cancelled) {
@@ -706,6 +751,7 @@ function renderRoute() {
   $('public-view').hidden = active;
   $('inicio').hidden = page !== 'inicio';
   document.querySelector('.flow-strip').hidden = page !== 'inicio';
+  $('my-deliveries').hidden = obs || !['inicio', 'premios'].includes(page) || !data?.myDeliveries?.length;
   $('premios').hidden = page !== 'premios';
   $('historico').hidden = page !== 'historico';
   if (page !== currentRoute) {
@@ -733,6 +779,7 @@ function render() {
   renderStage();
   if (!obs) {
     renderPublic();
+    renderDeliveryContacts();
     renderRoster();
     renderPanel();
   }

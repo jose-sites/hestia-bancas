@@ -1,4 +1,4 @@
-import { clearHistory, command, confirmFromChat, emptyState, snapshot } from '../docs/engine.js';
+import { captureEmailFromChat, clearHistory, command, confirmFromChat, emptyState, snapshot } from '../docs/engine.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -167,7 +167,9 @@ async function eventsub(request, env) {
   if (type !== 'notification' || !/^\d{1,24}$/.test(payload.event?.chatter_user_id || '') ||
       payload.event?.broadcaster_user_id !== env.TWITCH_OWNER_ID ||
       typeof payload.event?.message_id !== 'string') return json({ error: 'Mensagem inválida.' }, 400);
-  const response = await roomRequest(env, 'chat-message', { eventId: id, chatterId: payload.event.chatter_user_id, channelId: payload.event.broadcaster_user_id, sentAt, ownerId: env.TWITCH_OWNER_ID });
+  const response = await roomRequest(env, 'chat-message', { eventId: id, chatterId: payload.event.chatter_user_id,
+    channelId: payload.event.broadcaster_user_id, sentAt, ownerId: env.TWITCH_OWNER_ID,
+    text: typeof payload.event.message?.text === 'string' ? payload.event.message.text.slice(0, 501) : '' });
   return response.ok ? new Response(null, { status: 204 }) : response;
 }
 
@@ -282,7 +284,7 @@ export class Giro {
   }
 
   async fetch(request) {
-    const { action, actor, id, exp, status, eventId, chatterId, channelId, sentAt, ownerId } = await request.json();
+    const { action, actor, id, exp, status, eventId, chatterId, channelId, sentAt, ownerId, text } = await request.json();
     const path = new URL(request.url).pathname;
     const now = Date.now();
     const sql = this.storage.sql;
@@ -325,8 +327,9 @@ export class Giro {
       if (sql.exec('SELECT id FROM session_marks WHERE id = ?', key).toArray().length) return json({ ok: true, duplicate: true });
       sql.exec('INSERT INTO session_marks (id, expires) VALUES (?, ?)', key, now + 600000);
       const confirmed = confirmFromChat(state, chatterId, channelId, sentAt, ownerId, now);
-      if (confirmed) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
-      return json({ ok: true, confirmed });
+      const captured = captureEmailFromChat(state, chatterId, channelId, text, ownerId, now);
+      if (confirmed || captured) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
+      return json({ ok: true, confirmed, captured });
     }
     if (action) {
       try { command(state, action, actor, now); }
