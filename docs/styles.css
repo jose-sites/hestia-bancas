@@ -271,3 +271,14 @@ body.obs .wheel-area { width: min(100%, 62vh); }
 .participant-list { display:flex; flex-wrap:wrap; gap:.4rem; max-height:11rem; overflow:auto; padding:.7rem 0 .3rem; }
 .participant-list span { padding:.25rem .5rem; background:#160c24; border:1px solid #654385; border-radius:7px; font-size:.8rem; overflow-wrap:anywhere; }
 body.obs .participant-details { display:none; }
+.delivery-contact { min-height:0; padding:1.5rem 0 3rem; }
+.delivery-contact .section-head h2 { font-size:clamp(2rem,4vw,3.2rem); }
+.delivery-contact-list { display:grid; gap:1rem; margin-top:1rem; }
+.contact-card { display:grid; gap:.5rem; padding:1.25rem; border:1px solid #8454a8; border-radius:16px; background:linear-gradient(120deg,#32184b,#20132f); }
+.contact-card>strong { font-size:1.25rem; color:#fff; }
+.contact-card p { margin:.25rem 0; }
+.contact-saved { color:#a7f5e6; overflow-wrap:anywhere; }
+.contact-form { display:flex; align-items:end; flex-wrap:wrap; gap:.75rem; margin:.4rem 0; }
+.contact-form label { display:grid; gap:.4rem; flex:1 1 250px; font-weight:700; }
+.contact-form input { width:100%; min-height:44px; padding:.6rem .75rem; color:var(--ink); background:#1c112e; border:1px solid #8763a5; border-radius:9px; font:inherit; }
+.contact-form .button { min-height:44px; }

@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../backend/worker.js';
+
+const enc = new TextEncoder();
+const env = {
+  SITE_URL: 'https://hestiafps.fun/',
+  SESSION_SECRET: 'a-test-secret-of-at-least-32-characters',
+  TWITCH_CLIENT_SECRET: 'test',
+  TWITCH_CLIENT_ID: 'test',
+  TWITCH_REDIRECT_URI: 'https://example.workers.dev/oauth/callback',
+  TWITCH_OWNER_ID: '12345',
+};
+const received = [];
+env.GIRO = { idFromName: () => 'room', get: () => ({ fetch: async (_url, init) => {
+  received.push(JSON.parse(init.body));
+  return Response.json({ ok: true });
+} }) };
+
+async function signed(payload, type = 'notification', tamper = false, date = new Date()) {
+  const body = JSON.stringify(payload);
+  const id = crypto.randomUUID();
+  const timestamp = date.toISOString();
+  const digest = await crypto.subtle.digest('SHA-256', enc.encode(env.SESSION_SECRET + ':eventsub-v1'));
+  const secret = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(id + timestamp + body))), b => b.toString(16).padStart(2, '0')).join('');
+  return new Request('https://example.workers.dev/eventsub', { method: 'POST', headers: {
+    'Twitch-Eventsub-Message-Id': id,
+    'Twitch-Eventsub-Message-Timestamp': timestamp,
+    'Twitch-Eventsub-Message-Type': type,
+    'Twitch-Eventsub-Message-Signature': 'sha256=' + signature,
+  }, body: tamper ? body + ' ' : body });
+}
+
+const subscription = { type: 'channel.chat.message', version: '1', condition: { broadcaster_user_id: '12345', user_id: '12345' } };
+test('webhook exige HMAC válido, timestamp recente e canal correto', async () => {
+  const payload = { subscription, event: { chatter_user_id: '54321', broadcaster_user_id: '12345', message_id: 'msg-1', message: { text: 'oi' } } };
+  assert.equal((await worker.fetch(await signed(payload, 'notification', true), env)).status, 403);
+  assert.equal((await worker.fetch(await signed(payload, 'notification', false, new Date(Date.now() - 700000)), env)).status, 403);
+  assert.equal((await worker.fetch(await signed({ ...payload, event: { ...payload.event, broadcaster_user_id: '99999' } }), env)).status, 400);
+  assert.equal((await worker.fetch(await signed(payload), env)).status, 204);
+  assert.deepEqual(received.at(-1).chatterId, '54321');
+  assert.equal(received.at(-1).text, 'oi');
+  assert.equal(received.at(-1).ownerId, '12345');
+  assert.equal(received.at(-1).action, undefined);
+});
+
+test('desafio da Twitch é devolvido somente depois de verificar assinatura', async () => {
+  const payload = { subscription, challenge: 'desafio-unico' };
+  const response = await worker.fetch(await signed(payload, 'webhook_callback_verification'), env);
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), 'desafio-unico');
+  assert.equal(received.at(-1).status, 'enabled');
+});
+
+test('login comum não pede acesso ao chat, ativação pede somente as duas permissões necessárias', async () => {
+  const challenge = 'a'.repeat(64);
+  const regular = await worker.fetch(new Request(`https://example.workers.dev/login?challenge=${challenge}`), env);
+  const chat = await worker.fetch(new Request(`https://example.workers.dev/login?challenge=${challenge}&chat=1`), env);
+  assert.equal(new URL(regular.headers.get('Location')).searchParams.get('scope'), '');
+  assert.equal(new URL(chat.headers.get('Location')).searchParams.get('scope'), 'user:read:chat user:bot');
+});

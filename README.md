@@ -51,3 +51,11 @@ Em cada rodada, a primeira roleta sorteia com chances iguais entre todas as cont
 ## Dados e permissões
 
 O login pede apenas a identificação básica da conta Twitch. A página pública mostra nomes e fotos dos perfis que participam, os prêmios disponíveis e o histórico de vencedores. Os IDs numéricos dos participantes, as credenciais da Twitch e os segredos do Worker ficam fora das respostas públicas. A API revela o resultado quando o giro termina. Ao clicar em sair, o servidor encerra a sessão.
+
+## E-mail para entrega de bancas
+
+Ao cadastrar um prêmio que exige e-mail, preencha **Plataforma para entrega por e-mail** (ex.: Lucro Play). Depois do giro, a conta Twitch vencedora vê **Receber seu prêmio** e pode salvar o e-mail usado nessa plataforma. O formulário aceita domínios comuns e personalizados. Quando o provedor não é conhecido, aparece **Outro provedor**. O formato válido não confirma que a pessoa controla o endereço.
+
+Se a confirmação pelo chat estiver ativada, o vencedor também pode escrever o e-mail no chat da hestiafps_ nos 30 minutos seguintes ao resultado. O site associa a mensagem pelo ID da conta Twitch sorteada. O chat não substitui um endereço já informado pelo formulário. O chat é público; o formulário é a opção privada.
+
+Em **Painel da live → Entregas → E-mail / plataforma**, a administradora pode incluir ou corrigir os dados manualmente. Para prêmios com plataforma, só é possível marcar **Entregue** após registrar um e-mail. O histórico público e a tela do OBS não recebem e-mails; cancelar o resultado apaga o contato salvo. O e-mail fica no Durable Object e só aparece para a administradora e a conta vencedora autenticada.

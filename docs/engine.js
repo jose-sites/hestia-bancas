@@ -1,3 +1,5 @@
+import { parseContactEmail } from './contact.js';
+
 export const SPIN_MS = 5500;
 export const COLORS = ['#bd91ff', '#88efdb', '#ff9dd5', '#ffd58b', '#a2b5ff', '#e1a6ff'];
 export function wheelTarget(entries, index) {
@@ -127,7 +129,11 @@ export function snapshot(raw, actor, now = Date.now()) {
   const result = (entry) => ({ id: entry.id, person: publicPerson(entry.person), prize: entry.prize,
     delivered: admin ? Boolean(entry.delivered) : undefined, cancelled: Boolean(entry.cancelled),
     published: admin ? Boolean(entry.published) : undefined,
-    reason: admin && entry.cancelled ? entry.reason || '' : undefined, revealAt: entry.revealAt });
+    reason: admin && entry.cancelled ? entry.reason || '' : undefined,
+    platform: entry.platform || '',
+    contactEmail: admin || actor?.id === entry.person.id ? entry.contactEmail || '' : undefined,
+    contactProvider: admin || actor?.id === entry.person.id ? entry.contactProvider || '' : undefined,
+    revealAt: entry.revealAt });
   const visibleRound = round && {
     id: round.id, title: round.title, phase: round.phase, endAt: round.endAt,
     minutes: admin ? round.minutes || 5 : undefined, claimSeconds: admin ? round.claimSeconds : undefined,
@@ -148,6 +154,8 @@ export function snapshot(raw, actor, now = Date.now()) {
     serverTime: now, round: visibleRound,
     prizes: admin ? prizes : prizes.filter(prize => prize.stock > 0).map(labelPrize),
     history: history.filter(h => h.revealAt <= now && (admin || h.published === true && !h.cancelled)).map(result),
+    myDeliveries: actor ? history.filter(h => h.person.id === actor.id && h.revealAt <= now && !h.cancelled && !h.delivered)
+      .slice(0, 20).map(result) : [],
     settings: { theme: ['neon', 'aurora', 'gold'].includes(raw.settings?.theme) ? raw.settings.theme : 'neon', goal: raw.settings?.goal || 0 },
     chatEnabled: raw.chatStatus === 'enabled',
     chatStatus: admin ? raw.chatStatus || 'off' : undefined,
@@ -182,6 +190,20 @@ export function command(state, action, actor, now = Date.now()) {
     require(round?.phase === 'claim' && round.winner.id === actor.id && now < round.claimAt, 'Confirmação indisponível.');
     round.phase = 'prizeReady';
     round.confirmation = 'site';
+    return;
+  }
+  if (action.type === 'saveContact') {
+    const entry = state.history.find(h => h.id === action.id && h.revealAt <= now);
+    require(entry && !entry.cancelled && !entry.delivered && entry.person.id === actor.id,
+      'Este prêmio não está disponível para sua conta.');
+    require(entry.platform, 'A Hestia ainda precisa informar a plataforma deste prêmio.');
+    const contact = parseContactEmail(action.email);
+    entry.contactEmail = contact.email;
+    entry.contactProvider = contact.provider;
+    if (round?.result?.id === entry.id) {
+      round.result.contactEmail = contact.email;
+      round.result.contactProvider = contact.provider;
+    }
     return;
   }
 
@@ -253,7 +275,9 @@ export function command(state, action, actor, now = Date.now()) {
       require(state.prizes.length < MAX_PRIZES, 'Use até 12 prêmios.');
       const name = String(action.name ?? '').trim();
       require(name.length > 0 && name.length <= 60, 'Escreva um nome de até 60 caracteres.');
-      state.prizes.push({ id: crypto.randomUUID(), name, stock: integer(action.stock, 1, 99, 'Estoque'), weight: integer(action.weight, 1, 100, 'Peso'), mystery: action.mystery === true });
+      const platform = String(action.platform ?? '').trim();
+      require(platform.length <= 60, 'A plataforma deve ter até 60 caracteres.');
+      state.prizes.push({ id: crypto.randomUUID(), name, platform, stock: integer(action.stock, 1, 99, 'Estoque'), weight: integer(action.weight, 1, 100, 'Peso'), mystery: action.mystery === true });
       return;
     }
     case 'removePrize':
@@ -313,7 +337,9 @@ export function command(state, action, actor, now = Date.now()) {
       const prize = pool[index];
       round.spin = { stage: 'prize', start: now, entries: pool.map(labelPrize), index };
       prize.stock -= 1;
-      round.result = { id: crypto.randomUUID(), roundId: round.id, person: personView(round.winner), prize: prize.name, prizeId: prize.id, delivered: false, cancelled: false, published: false, revealAt: now + SPIN_MS };
+      round.result = { id: crypto.randomUUID(), roundId: round.id, person: personView(round.winner), prize: prize.name, prizeId: prize.id,
+        platform: prize.platform || '', contactEmail: '', contactProvider: '',
+        delivered: false, cancelled: false, published: false, revealAt: now + SPIN_MS };
       state.history.unshift(round.result);
       state.history = state.history.slice(0, 200);
       round.phase = 'prizeSpin';
@@ -322,6 +348,7 @@ export function command(state, action, actor, now = Date.now()) {
     case 'deliver': {
       const entry = state.history.find(h => h.id === action.id && h.revealAt <= now);
       require(entry && !entry.cancelled, 'Entrega indisponível.');
+      if (entry.platform) require(entry.contactEmail, 'Informe o e-mail da plataforma antes de marcar como entregue.');
       entry.delivered = true;
       if (round?.result?.id === entry.id) round.result.delivered = true;
       return;
@@ -333,6 +360,22 @@ export function command(state, action, actor, now = Date.now()) {
       if (round?.result?.id === entry.id) round.result.delivered = false;
       return;
     }
+    case 'setDeliveryContact': {
+      const entry = state.history.find(h => h.id === action.id && h.revealAt <= now);
+      require(entry && !entry.cancelled, 'Resultado indisponível.');
+      const platform = String(action.platform ?? entry.platform ?? '').trim();
+      require(platform.length <= 60, 'A plataforma deve ter até 60 caracteres.');
+      const contact = String(action.email ?? '').trim() ? parseContactEmail(action.email) : null;
+      entry.platform = platform;
+      entry.contactEmail = contact?.email || '';
+      entry.contactProvider = contact?.provider || '';
+      if (round?.result?.id === entry.id) {
+        round.result.platform = entry.platform;
+        round.result.contactEmail = entry.contactEmail;
+        round.result.contactProvider = entry.contactProvider;
+      }
+      return;
+    }
     case 'cancelDelivery': {
       const entry = state.history.find(h => h.id === action.id && h.revealAt <= now);
       require(entry && !entry.delivered && !entry.cancelled, 'Só é possível cancelar uma entrega pendente.');
@@ -341,9 +384,15 @@ export function command(state, action, actor, now = Date.now()) {
       entry.cancelled = true;
       entry.published = false;
       entry.reason = reason;
+      entry.contactEmail = '';
+      entry.contactProvider = '';
       const prize = state.prizes.find(p => p.id === entry.prizeId);
       if (prize) prize.stock = Math.min(99, prize.stock + 1);
-      if (round?.result?.id === entry.id) round.result.cancelled = true;
+      if (round?.result?.id === entry.id) {
+        round.result.cancelled = true;
+        round.result.contactEmail = '';
+        round.result.contactProvider = '';
+      }
       return;
     }
     case 'publishResult':
@@ -368,5 +417,27 @@ export function confirmFromChat(state, chatterId, channelId, sentAt, ownerId, no
       sentAt >= round.claimAt || now > round.claimAt + 10000) return false;
   round.phase = 'prizeReady';
   round.confirmation = 'chat';
+  return true;
+}
+
+// Somente a conta sorteada pode fornecer o e-mail pelo chat após o prêmio.
+// Se houver mais de um prêmio pendente, usa o resultado mais recente sem e-mail.
+export function captureEmailFromChat(state, chatterId, channelId, text, ownerId, now = Date.now()) {
+  if (state.chatStatus !== 'enabled' || channelId !== ownerId ||
+      typeof text !== 'string' || text.length > 500) return false;
+  const candidates = text.match(/[\p{L}\p{N}!#$%&'*+/=?^_`{|}~.-]+@[\p{L}\p{N}.-]+/gu) || [];
+  if (candidates.length !== 1) return false;
+  let contact;
+  try { contact = parseContactEmail(candidates[0].replace(/[.,!?;:]+$/u, '')); }
+  catch { return false; }
+  const entry = state.history.find(h => h.person.id === chatterId && !h.cancelled && !h.delivered &&
+    h.platform && !h.contactEmail && h.revealAt <= now && now - h.revealAt <= 30 * 60000);
+  if (!entry) return false;
+  entry.contactEmail = contact.email;
+  entry.contactProvider = contact.provider;
+  if (state.round?.result?.id === entry.id) {
+    state.round.result.contactEmail = contact.email;
+    state.round.result.contactProvider = contact.provider;
+  }
   return true;
 }
