@@ -61,3 +61,32 @@ test('login comum não pede acesso ao chat, ativação pede somente as duas perm
   assert.equal(new URL(regular.headers.get('Location')).searchParams.get('scope'), '');
   assert.equal(new URL(chat.headers.get('Location')).searchParams.get('scope'), 'user:read:chat user:bot');
 });
+
+test('marcação real identifica o indicador sem nova consulta e ignora chat compartilhado', async () => {
+  const event = { chatter_user_id: '54321', chatter_user_login: 'chegou', chatter_user_name: 'Chegou',
+    broadcaster_user_id: '12345', message_id: 'msg-ref-1', message: { text: 'vim pelo @wesha',
+      fragments: [{ type: 'mention', text: '@wesha', mention: { user_id: '67890', user_login: 'wesha', user_name: 'Wesha' } }] } };
+  assert.equal((await worker.fetch(await signed({ subscription, event }), env)).status, 204);
+  assert.deepEqual(received.at(-1).referrer, { id: '67890', login: 'wesha', name: 'Wesha' });
+  assert.deepEqual(received.at(-1).viewer, { id: '54321', login: 'chegou', name: 'Chegou' });
+  assert.equal((await worker.fetch(await signed({ subscription, event: { ...event, source_broadcaster_user_id: '99999' } }), env)).status, 204);
+  assert.equal(received.at(-1).referrer, undefined);
+});
+
+test('frase sem arroba consulta a conta real na Twitch', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async url => {
+    calls.push(String(url));
+    if (String(url).includes('oauth2/token')) return Response.json({ access_token: 'app-token' });
+    return Response.json({ data: [{ id: '67890', login: 'wesha', display_name: 'Wesha' }] });
+  };
+  try {
+    const event = { chatter_user_id: '54321', chatter_user_login: 'chegou', chatter_user_name: 'Chegou',
+      broadcaster_user_id: '12345', message_id: 'msg-ref-2', message: { text: 'vim pelo Wesha' } };
+    assert.equal((await worker.fetch(await signed({ subscription, event }), env)).status, 204);
+    assert.deepEqual(received.at(-1).referrer, { id: '67890', login: 'wesha', name: 'Wesha' });
+    assert.equal(calls.length, 2);
+    assert.ok(calls[1].includes('login=wesha'));
+  } finally { globalThis.fetch = originalFetch; }
+});

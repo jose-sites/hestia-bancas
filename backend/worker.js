@@ -1,4 +1,5 @@
 import { captureEmailFromChat, clearHistory, command, confirmFromChat, emptyState, snapshot } from '../docs/engine.js';
+import { parseReferralPhrase, validReferral } from '../docs/referrals.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -118,14 +119,19 @@ async function webhookSecret(env) {
   return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function subscribeChat(env) {
+async function appToken(env, timeout = 10000) {
   const credentials = await fetch('https://id.twitch.tv/oauth2/token', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: env.TWITCH_CLIENT_ID, client_secret: env.TWITCH_CLIENT_SECRET, grant_type: 'client_credentials' }),
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!credentials.ok) throw new Error('Não foi possível conectar o chat da Twitch.');
   const { access_token } = await credentials.json();
+  return access_token;
+}
+
+async function subscribeChat(env) {
+  const access_token = await appToken(env);
   const callback = new URL('/eventsub', env.TWITCH_REDIRECT_URI).href;
   const subscription = await fetch('https://api.twitch.tv/helix/eventsub/subscriptions', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'Client-Id': env.TWITCH_CLIENT_ID, Authorization: `Bearer ${access_token}` },
@@ -134,6 +140,26 @@ async function subscribeChat(env) {
   });
   if (!subscription.ok && subscription.status !== 409) throw new Error('A Twitch recusou a assinatura do chat.');
   return subscription.status;
+}
+
+async function referrerFromEvent(event, login, env) {
+  // A marcação reconhecida pela Twitch já contém o ID real da conta.
+  const mentions = Array.isArray(event.message?.fragments) ? event.message.fragments : [];
+  const matched = mentions.find(f => f?.type === 'mention' && f.mention?.user_login?.toLowerCase() === login);
+  if (matched && /^\d{1,24}$/.test(matched.mention.user_id || '')) {
+    return { id: matched.mention.user_id, login, name: matched.mention.user_name || login };
+  }
+  // Quando a pessoa não usa @, confirma que o login existe antes de contar.
+  try {
+    const token = await appToken(env, 3000);
+    const url = new URL('https://api.twitch.tv/helix/users');
+    url.searchParams.set('login', login);
+    const response = await fetch(url, { headers: { 'Client-ID': env.TWITCH_CLIENT_ID, Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) });
+    if (!response.ok) return null;
+    const user = (await response.json()).data?.[0];
+    if (user?.login?.toLowerCase() !== login) return null;
+    return { id: user.id, login: user.login, name: user.display_name };
+  } catch { return null; }
 }
 
 async function eventsub(request, env) {
@@ -167,9 +193,19 @@ async function eventsub(request, env) {
   if (type !== 'notification' || !/^\d{1,24}$/.test(payload.event?.chatter_user_id || '') ||
       payload.event?.broadcaster_user_id !== env.TWITCH_OWNER_ID ||
       typeof payload.event?.message_id !== 'string') return json({ error: 'Mensagem inválida.' }, 400);
+  const event = payload.event;
+  const text = typeof event.message?.text === 'string' ? event.message.text.slice(0, 501) : '';
+  const login = parseReferralPhrase(text);
+  let viewer;
+  let referrer;
+  // Não atribui mensagens retransmitidas de outro canal no chat compartilhado.
+  if (login && (!event.source_broadcaster_user_id || event.source_broadcaster_user_id === env.TWITCH_OWNER_ID)) {
+    viewer = { id: event.chatter_user_id, login: event.chatter_user_login, name: event.chatter_user_name };
+    referrer = await referrerFromEvent(event, login, env);
+  }
   const response = await roomRequest(env, 'chat-message', { eventId: id, chatterId: payload.event.chatter_user_id,
     channelId: payload.event.broadcaster_user_id, sentAt, ownerId: env.TWITCH_OWNER_ID,
-    text: typeof payload.event.message?.text === 'string' ? payload.event.message.text.slice(0, 501) : '' });
+    text, viewer, referrer });
   return response.ok ? new Response(null, { status: 204 }) : response;
 }
 
@@ -281,10 +317,12 @@ export class Giro {
     this.storage.sql.exec('CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');
     this.storage.sql.exec('CREATE TABLE IF NOT EXISTS session_marks (id TEXT PRIMARY KEY, expires INTEGER NOT NULL)');
     this.storage.sql.exec('CREATE INDEX IF NOT EXISTS session_marks_exp ON session_marks(expires)');
+    this.storage.sql.exec('CREATE TABLE IF NOT EXISTS referrals (viewer_id TEXT PRIMARY KEY, viewer_login TEXT NOT NULL, viewer_name TEXT NOT NULL, referrer_id TEXT NOT NULL, referrer_login TEXT NOT NULL, referrer_name TEXT NOT NULL, created_at INTEGER NOT NULL)');
+    this.storage.sql.exec('CREATE INDEX IF NOT EXISTS referrals_referrer ON referrals(referrer_id)');
   }
 
   async fetch(request) {
-    const { action, actor, id, exp, status, eventId, chatterId, channelId, sentAt, ownerId, text } = await request.json();
+    const { action, actor, id, exp, status, eventId, chatterId, channelId, sentAt, ownerId, text, viewer, referrer } = await request.json();
     const path = new URL(request.url).pathname;
     const now = Date.now();
     const sql = this.storage.sql;
@@ -328,14 +366,33 @@ export class Giro {
       sql.exec('INSERT INTO session_marks (id, expires) VALUES (?, ?)', key, now + 600000);
       const confirmed = confirmFromChat(state, chatterId, channelId, sentAt, ownerId, now);
       const captured = captureEmailFromChat(state, chatterId, channelId, text, ownerId, now);
+      if (state.chatStatus === 'enabled' && state.referralsEnabled !== false &&
+          viewer?.id === chatterId && validReferral(viewer, referrer)) {
+        sql.exec('INSERT OR IGNORE INTO referrals (viewer_id, viewer_login, viewer_name, referrer_id, referrer_login, referrer_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          viewer.id, viewer.login.toLowerCase(), viewer.name, referrer.id, referrer.login.toLowerCase(), referrer.name, now);
+      }
       if (confirmed || captured) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
       return json({ ok: true, confirmed, captured });
     }
     if (action) {
       try { command(state, action, actor, now); }
       catch (error) { return json({ error: error.message }, 409); }
+      if (action.type === 'removeReferral') sql.exec('DELETE FROM referrals WHERE viewer_id = ?', action.viewerId);
       sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
     }
-    return json(snapshot(state, actor, now));
+    const view = snapshot(state, actor, now);
+    view.referralsEnabled = state.chatStatus === 'enabled' && state.referralsEnabled !== false;
+    if (actor) {
+      view.myReferralCount = sql.exec('SELECT COUNT(*) AS total FROM referrals WHERE referrer_id = ?', actor.id).toArray()[0]?.total || 0;
+      const source = sql.exec('SELECT referrer_name, referrer_login FROM referrals WHERE viewer_id = ?', actor.id).toArray()[0];
+      view.myReferrer = source ? { name: source.referrer_name, login: source.referrer_login } : null;
+    }
+    if (actor?.admin) {
+      view.referralsPaused = state.referralsEnabled === false;
+      view.referralTotal = sql.exec('SELECT COUNT(*) AS total FROM referrals').toArray()[0]?.total || 0;
+      view.referralRanking = sql.exec('SELECT referrer_id AS id, referrer_login AS login, referrer_name AS name, COUNT(*) AS total FROM referrals GROUP BY referrer_id ORDER BY total DESC LIMIT 100').toArray();
+      view.referralRecords = sql.exec('SELECT viewer_id AS id, viewer_login AS login, viewer_name AS name, referrer_login AS referrerLogin, referrer_name AS referrerName, created_at AS at FROM referrals ORDER BY created_at DESC LIMIT 50').toArray();
+    }
+    return json(view);
   }
 }
