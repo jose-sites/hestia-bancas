@@ -59,3 +59,11 @@ Ao cadastrar um prêmio que exige e-mail, preencha **Plataforma para entrega por
 Se a confirmação pelo chat estiver ativada, o vencedor também pode escrever o e-mail no chat da hestiafps_ nos 30 minutos seguintes ao resultado. O site associa a mensagem pelo ID da conta Twitch sorteada. O chat não substitui um endereço já informado pelo formulário. O chat é público; o formulário é a opção privada.
 
 Em **Painel da live → Entregas → E-mail / plataforma**, a administradora pode incluir ou corrigir os dados manualmente. Para prêmios com plataforma, só é possível marcar **Entregue** após registrar um e-mail. O histórico público e a tela do OBS não recebem e-mails; cancelar o resultado apaga o contato salvo. O e-mail fica no Durable Object e só aparece para a administradora e a conta vencedora autenticada.
+
+## Indicações da Twitch
+
+Com o chat conectado em **Painel da live → OBS e chat**, uma pessoa escreve no chat de `hestiafps_` **vim pelo @wesha** ou **vim pelo Wesha**. O site identifica a conta que enviou a mensagem pelo ID fornecido pela Twitch. Uma marcação `@` reconhecida pela Twitch já inclui o ID de quem foi indicado; sem marcação, o Worker consulta o login pela API oficial da Twitch. Nomes inexistentes, autoindicações e mensagens fora do canal não contam.
+
+Cada conta Twitch pode registrar uma única indicação. Na página inicial, quem entrou com Twitch vê quantas contas declarou ter trazido. Em **Painel da live → Indicações**, a administradora vê total, ranking e as últimas 50 declarações, pode excluir uma declaração incorreta e pausar ou retomar novas indicações. As declarações ficam em uma tabela própria do Durable Object, separadas do histórico de prêmios. Pausar preserva as contagens já registradas.
+
+**A contagem representa o que as pessoas declararam no chat; não comprova que foram visitantes novos nem que chegaram pelo link de quem foi citado.** Quando a consulta à Twitch falha, a pessoa pode repetir a mensagem depois. O bot não precisa de um segundo token ou de um processo separado; usa o mesmo EventSub já conectado para confirmar presença.

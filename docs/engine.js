@@ -24,7 +24,7 @@ const MAX_PRIZES = 12;
 const MAX_WAITING = 300;
 
 export function emptyState() {
-  return { round: null, prizes: [], history: [], chatStatus: 'off' };
+  return { round: null, prizes: [], history: [], chatStatus: 'off', referralsEnabled: true };
 }
 
 export function clearHistory(state, now = Date.now()) {
@@ -212,6 +212,13 @@ export function command(state, action, actor, now = Date.now()) {
     case 'clearHistory':
       clearHistory(state, now);
       return;
+    case 'setReferralsEnabled':
+      require(typeof action.enabled === 'boolean', 'Escolha ativar ou pausar as indicações.');
+      state.referralsEnabled = action.enabled;
+      return;
+    case 'removeReferral':
+      require(/^\d{1,24}$/.test(action.viewerId || ''), 'Indicação inválida.');
+      return; // O registro fica na tabela privada do Worker.
     case 'approvePerson':
     case 'approveAll': {
       require(round && ['open', 'closed'].includes(round.phase), 'A lista já entrou em sorteio.');

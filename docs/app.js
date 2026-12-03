@@ -1,5 +1,5 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=contact-1';
+import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=referrals-1';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -506,6 +506,18 @@ function controlBox(title) {
   return box;
 }
 
+function renderMyReferrals() {
+  $('my-referrals').hidden = obs || currentRoute !== 'inicio' || !data?.viewer;
+  if (!data?.viewer || obs) return;
+  const total = data.myReferralCount || 0;
+  $('my-referrals-count').textContent = `${total} ${total === 1 ? 'pessoa indicada' : 'pessoas indicadas'}`;
+  $('my-referrals-note').textContent = data.myReferrer
+    ? `Você disse que veio por @${data.myReferrer.login}. ${data.referralsEnabled ? 'Para indicar alguém, peça que ela escreva no chat: vim pelo @seu_login.' : 'Novas indicações estão pausadas.'}`
+    : data.referralsEnabled
+      ? 'Para indicar alguém, peça que ela escreva no chat da hestiafps_: vim pelo @seu_login. Cada conta conta uma vez.'
+      : 'Novas indicações estão pausadas. Seu total anterior continua salvo.';
+}
+
 function field(form, label, key, attributes = {}) {
   const wrapper = create('label', label, attributes.type === 'text' ? 'wide' : '');
   const input = create('input');
@@ -533,7 +545,7 @@ function renderPanel() {
   const round = data?.round;
   const prizes = data?.prizes || [];
   const afterClaim = round?.phase === 'claim' && time(round.claimAt) === '00:00';
-  const key = JSON.stringify([round?.phase, round?.id, round?.roster, round?.pending, round?.rejected, round?.remaining, round?.waitingCount, afterClaim, prizes, data?.history, data?.settings, data?.chatStatus]);
+  const key = JSON.stringify([round?.phase, round?.id, round?.roster, round?.pending, round?.rejected, round?.remaining, round?.waitingCount, afterClaim, prizes, data?.history, data?.settings, data?.chatStatus, data?.referralsPaused, data?.referralTotal, data?.referralRanking, data?.referralRecords]);
   if (key === panelVersion) return;
   panelVersion = key;
   const roundBox = controlBox('Rodada');
@@ -648,6 +660,33 @@ function renderPanel() {
     chatBox.append(create('p', 'A Twitch pedirá autorização para ler o chat. O botão “Estou aqui!” continua disponível para o vencedor.', 'muted note'));
   }
 
+  const referralsBox = controlBox('Indicações pelo chat');
+  referralsBox.append(create('p', 'A pessoa escreve "vim pelo @wesha" ou "vim pelo wesha" no chat da hestiafps_. O nome é conferido na Twitch. Cada conta pode indicar sua origem uma vez; mensagens repetidas não somam.', 'muted note'));
+  if (demo) referralsBox.append(create('p', 'A contagem automática funciona no site ao vivo com o chat conectado.', 'muted note'));
+  else {
+    referralsBox.append(create('strong', `${data?.referralTotal || 0} pessoas registradas`, 'stats'));
+    referralsBox.append(run(data?.referralsPaused ? 'Ativar indicações' : 'Pausar indicações',
+      { type: 'setReferralsEnabled', enabled: Boolean(data?.referralsPaused) }, 'quiet'));
+    if (data?.chatStatus !== 'enabled') referralsBox.append(create('p', 'Conecte o chat na categoria OBS e chat para receber indicações.', 'muted note'));
+    const ranking = data?.referralRanking || [];
+    referralsBox.append(create('h3', 'Quem trouxe mais pessoas'));
+    if (!ranking.length) referralsBox.append(create('p', 'Nenhuma indicação registrada ainda.', 'muted note'));
+    for (const item of ranking) {
+      const row = create('div', undefined, 'manage-row');
+      row.append(create('span', `@${item.login} · ${item.total} ${item.total === 1 ? 'pessoa' : 'pessoas'}`));
+      referralsBox.append(row);
+    }
+    referralsBox.append(create('h3', 'Últimas 50 indicações'));
+    for (const item of data?.referralRecords || []) {
+      const row = create('div', undefined, 'manage-row');
+      row.append(create('span', `@${item.login} veio por @${item.referrerLogin} · ${new Date(item.at).toLocaleString('pt-BR')}`));
+      row.append(button('Excluir', event => {
+        if (confirm(`Excluir a indicação de @${item.login}?`)) perform({ type: 'removeReferral', viewerId: item.id }, event.currentTarget);
+      }, 'quiet danger'));
+      referralsBox.append(row);
+    }
+  }
+
   const settingsBox = controlBox('Aparência');
   const settingsForm = create('form', undefined, 'controls');
   const currentGoal = create('input'); currentGoal.type = 'hidden'; currentGoal.name = 'goal'; currentGoal.value = data?.settings?.goal || 0;
@@ -717,6 +756,7 @@ function renderPanel() {
   const categories = [
     ['rodada', 'Rodada', [roundBox]],
     ['participantes', `Participantes${round?.pendingCount ? ` (${round.pendingCount})` : ''}`, [participantBox]],
+    ['indicacoes', 'Indicações', [referralsBox]],
     ['premios', 'Prêmios', [prizeBox]],
     ['entregas', 'Entregas', [deliveryBox]],
     ['numeros', 'Números', [stats]],
@@ -752,6 +792,7 @@ function renderRoute() {
   $('inicio').hidden = page !== 'inicio';
   document.querySelector('.flow-strip').hidden = page !== 'inicio';
   $('my-deliveries').hidden = obs || !['inicio', 'premios'].includes(page) || !data?.myDeliveries?.length;
+  $('my-referrals').hidden = obs || page !== 'inicio' || !data?.viewer;
   $('premios').hidden = page !== 'premios';
   $('historico').hidden = page !== 'historico';
   if (page !== currentRoute) {
@@ -780,6 +821,7 @@ function render() {
   if (!obs) {
     renderPublic();
     renderDeliveryContacts();
+    renderMyReferrals();
     renderRoster();
     renderPanel();
   }
