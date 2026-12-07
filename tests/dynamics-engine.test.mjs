@@ -11,6 +11,17 @@ test('catálogo tem 75 nomes e IDs estáveis sem duplicatas', () => {
   assert.equal(new Set(GAME_CATALOG.map(g => g.id)).size, 75);
   assert.equal(GAME_CATALOG[0].name, 'Corrida dos Tigres');
   assert.equal(GAME_CATALOG.at(-1).name, 'Caos da Hestia');
+  assert.equal(READY_GAMES.size, 35);
+  assert.ok([...READY_GAMES].every(id => GAME_CATALOG.some(game => game.id === id)));
+});
+
+test('partidas de 1000 pessoas em modalidades adicionais não perdem inscritos', async () => {
+  const crowd = Array.from({ length: 1000 }, (_, i) => ({ id: String(i+1), name: `Pessoa ${i+1}` }));
+  for (const gameId of ['corrida-foguetes','tsunami','arena-tigres','pescaria-maluca','labirinto-tigres']) {
+    const match = await simulateGame(gameId, crowd, seed);
+    assert.equal(match.ranking.length, crowd.length, gameId);
+    assert.ok(match.frames.every(item => item.people.length <= 40), gameId);
+  }
 });
 
 for (const gameId of READY_GAMES) {

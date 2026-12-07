@@ -325,6 +325,68 @@ function tiger(ctx,x,y,size = 16,color = '#b18aff') {
   ctx.fillStyle='#f8c7e8';ctx.beginPath();ctx.arc(0,size*.45,size*.22,0,7);ctx.fill();ctx.restore();
 }
 
+function paintExtraScene(ctx, w, h, r, scene) {
+  const mode=r.game.id;
+  const family=r.game.family;
+  const area={x:80,y:45,w:w-160,h:h-100};
+  ctx.fillStyle='#d9b6ff';ctx.font='800 22px system-ui';ctx.fillText(r.game.name.toUpperCase(),24,32);
+  ctx.fillStyle='#b6a6cb';ctx.font='14px system-ui';ctx.fillText(r.rules || '',24,h-17,w-48);
+  ctx.strokeStyle='#af83ee66';ctx.lineWidth=2;
+  if(family==='race'){
+    ctx.fillStyle=mode.includes('jet-ski')||mode.includes('barquinhos')?'#0b5470':mode.includes('pinguins')||mode.includes('trenos')?'#5685a5':'#3c2858';
+    ctx.fillRect(area.x,area.y,area.w,area.h);
+    for(let i=1;i<6;i++){ctx.beginPath();ctx.moveTo(area.x,area.y+i*area.h/6);ctx.lineTo(area.x+area.w,area.y+i*area.h/6);ctx.stroke();}
+    for(let i=0;i<5;i++){const x=area.x+(i+1)*area.w/6;
+      ctx.fillStyle=mode==='ponte-quebrada'?'#a06d7d':'#dcccff77';ctx.fillRect(x,area.y,4,area.h);}
+    if(mode==='fuga-pedra'){ctx.fillStyle='#f99aa7';ctx.beginPath();ctx.arc(area.x+Math.max(0,scene.stone)*area.w/100,area.y+area.h/2,25,0,7);ctx.fill();}
+    if(mode==='corrida-foguetes')ctx.fillText('COMBUSTÍVEL',area.x+10,area.y+25);
+    if(mode==='corrida-baloes')ctx.fillText('VENTO',area.x+10,area.y+25);
+    if(mode==='corrida-maluca')ctx.fillText(['KART','ATLETISMO','BARCO'][scene.segment]||'CORRIDA',area.x+10,area.y+25);
+    ctx.fillStyle='#94ffdf';ctx.fillRect(area.x+area.w-6,area.y,6,area.h);
+    return;
+  }
+  if(family==='survival'){
+    ctx.fillStyle=mode==='tsunami'?'#11425f':mode==='fuga-vulcao'?'#5c253e':mode==='tigre-congelado'?'#346a89':'#33214a';
+    ctx.fillRect(area.x,area.y,area.w,area.h);
+    if(mode==='ilha-afundando'){
+      ctx.strokeStyle='#f8cf7c';ctx.lineWidth=5;ctx.beginPath();ctx.arc(w/2,h/2,scene.edge*3.7,0,7);ctx.stroke();
+    }else if(['tsunami','fuga-vulcao','avalanche'].includes(mode)){
+      ctx.fillStyle=mode==='tsunami'?'#45d4f799':mode==='avalanche'?'#e6f7ff99':'#f76b6299';
+      ctx.fillRect(area.x,area.y+scene.wave*area.h/100,area.w,area.h*(100-scene.wave)/100);
+    }else if(mode==='parede-esmagadora'){
+      for(let i=0;i<4;i++){ctx.fillStyle=i===scene.gap?'#8af6d5':'#f28aa8';ctx.fillRect(area.x+i*area.w/4,area.y,area.w/4-5,20);}
+    }else if(mode==='arena-giratoria'){
+      ctx.save();ctx.translate(w/2,h/2);ctx.rotate(scene.angle);ctx.fillStyle='#ff9bcb';ctx.fillRect(-5,-area.h/2,10,area.h);ctx.restore();
+    }else if(mode==='invasao-alienigena'){
+      ctx.fillStyle='#a5ffaf66';ctx.fillRect(area.x+scene.hazard.x*area.w/100-12,area.y,24,area.h);
+    }else if(mode==='chuva-meteoros'){
+      ctx.fillStyle='#ff9d6666';ctx.beginPath();ctx.arc(area.x+scene.hazard.x*area.w/100,
+        area.y+scene.hazard.y*area.h/100,scene.hazard.radius*3,0,7);ctx.fill();
+    }else if(mode==='bomba-relogio'){ctx.fillStyle='#ffd488';ctx.fillText('BOMBA • PASSE ADIANTE',area.x+18,area.y+25);}
+    else if(mode==='furacao'){ctx.strokeStyle='#d9aaff';for(let i=0;i<5;i++){ctx.beginPath();ctx.arc(w/2,h/2,35+i*38,scene.angle,scene.angle+4);ctx.stroke();}}
+    else if(mode==='tigre-congelado'){ctx.fillStyle='#a9eaff';ctx.fillText('ABRIGO AQUECIDO',w/2-80,h/2);}
+    return;
+  }
+  if(family==='combat'){
+    ctx.fillStyle='#382044';ctx.beginPath();ctx.ellipse(w/2,h/2,area.w/2,area.h/2,0,0,7);ctx.fill();
+    ctx.strokeStyle='#ffabdc';ctx.stroke();
+    if(mode==='rei-selva'){ctx.fillStyle='#f7db83';ctx.fillText('A COROA MUDA DE DONO',w/2-132,75);}
+    return;
+  }
+  if(family==='collection'){
+    ctx.fillStyle=mode==='pescaria-maluca'?'#095b74':'#614624';ctx.fillRect(area.x,area.y,area.w,area.h);
+    if(scene.item){ctx.fillStyle='#f9db9d';ctx.beginPath();ctx.arc(area.x+scene.item.x*area.w/100,
+      area.y+scene.item.y*area.h/100,12,0,7);ctx.fill();}
+    return;
+  }
+  if(mode==='labirinto-tigres'){
+    ctx.fillStyle='#392952';ctx.fillRect(area.x,area.y,area.w,area.h);
+    for(let i=1;i<7;i++){ctx.beginPath();ctx.moveTo(area.x+i*area.w/7,area.y);ctx.lineTo(area.x+i*area.w/7,area.y+area.h);
+      ctx.moveTo(area.x,area.y+i*area.h/7);ctx.lineTo(area.x+area.w,area.y+i*area.h/7);ctx.stroke();}
+    ctx.fillStyle='#8ef3d9';ctx.fillRect(area.x+area.w-35,area.y+area.h-35,30,30);
+  }
+}
+
 function draw(generation) {
   if (generation !== drawGeneration || !canvas || !state?.current || !location.hash.startsWith('#dinamicas')) return;
   const r = state.current, frame = r.frames.at(-1);
@@ -334,7 +396,8 @@ function draw(generation) {
   if (!frame) return;
   const list = frame.people.slice(0,12);
   ctx.strokeStyle='#b18aff66';ctx.lineWidth=2;
-  if (r.game.id === 'piso-lava') {
+  if (frame.scene) paintExtraScene(ctx,w,h,r,frame);
+  else if (r.game.id === 'piso-lava') {
     for(let i=0;i<16;i++){
       ctx.fillStyle=frame.tiles?.includes(i)?'#56337c':'#f25e73';
       ctx.fillRect(135+(i%4)*180,40+Math.floor(i/4)*120,170,110);
@@ -350,7 +413,7 @@ function draw(generation) {
     ctx.fillStyle='#f1c991';for(let i=0;i<(frame.seats||1);i++){
       const angle=i*2*Math.PI/frame.seats;ctx.fillRect(w/2+Math.cos(angle)*155-12,h/2+Math.sin(angle)*155-12,24,24);
     }
-  } else {
+  } else if (!frame.scene) {
     ctx.strokeStyle='#ad8de988';for(let i=0;i<12;i++){const y=40+i*40;ctx.beginPath();ctx.moveTo(70,y+22);ctx.lineTo(w-65,y+22);ctx.stroke();}
     ctx.fillStyle='#8df6d4';ctx.fillRect(w-65,30,4,h-65);
   }
@@ -360,6 +423,8 @@ function draw(generation) {
     else if(r.game.id==='caca-tesouro'){x=130+p.x*113;y=70+p.y*70;}
     else if(r.game.id==='cabo-guerra'){x=320+(p.team?290:0)+(frame.rope||0)*2;y=90+index*37;}
     else if(r.game.id==='danca-cadeiras'){x=w/2+Math.cos(p.x/100*2*Math.PI)*225;y=h/2+Math.sin(p.x/100*2*Math.PI)*180;}
+    else if(frame.scene==='labirinto-tigres'){x=80+(p.x+.5)/7*(w-160);y=45+(p.y+.5)/7*(h-100);}
+    else if(frame.scene){x=80+p.x/100*(w-160);y=45+p.y/100*(h-100);}
     else {x=65+p.x/100*(w-130);y=62+index*40;}
     const previous=displayed.get(p.id);
     if(previous){x=previous.x+(x-previous.x)*.14;y=previous.y+(y-previous.y)*.14;}

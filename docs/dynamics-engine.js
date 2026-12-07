@@ -1,7 +1,8 @@
 import { GAME_BY_ID } from './dynamics-catalog.js';
+import { EXTRA_GAMES } from './dynamics-more.js';
 
 // Somente modalidades com simulação, visualização e testes reais entram em produção.
-export const READY_GAMES = new Set(['corrida-tigres', 'piso-lava', 'cabo-guerra', 'caca-tesouro', 'danca-cadeiras']);
+export const READY_GAMES = new Set(['corrida-tigres', 'piso-lava', 'cabo-guerra', 'caca-tesouro', 'danca-cadeiras', ...EXTRA_GAMES.keys()]);
 
 const utf8 = new TextEncoder();
 export async function sha256(text) {
@@ -157,6 +158,6 @@ export async function simulateGame(gameId, participants, serverSeed, clientSeed 
     throw new Error('Participantes inválidos.');
   const people = participants.map(({ id, name }) => ({ id, name, x: 0, y: 0, score: 0, alive: true, team: null }));
   const digest = await sha256(`${serverSeed}:${clientSeed}:${gameId}:${JSON.stringify(people.map(p => p.id))}`);
-  const outcome = SIMULATORS[gameId](people, await randomStream(digest));
+  const outcome = (SIMULATORS[gameId] || EXTRA_GAMES.get(gameId))(people, await randomStream(digest));
   return { ...outcome, gameId, digest, participants: participants.map(({ id, name }) => ({ id, name })) };
 }

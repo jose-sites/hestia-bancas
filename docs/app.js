@@ -797,7 +797,7 @@ function renderRoute() {
   if (dynamicRoute) {
     $('public-view').hidden = true;
     $('private-panel').hidden = true;
-    import('./dynamics-ui.js?v=dynamics-1').then(module => module.show()).catch(() => toast('Dinâmicas indisponíveis.'));
+    import('./dynamics-ui.js?v=dynamics-35').then(module => module.show()).catch(() => toast('Dinâmicas indisponíveis.'));
     currentRoute = 'dinamicas';
     updateTab();
     return;
