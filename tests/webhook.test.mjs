@@ -90,26 +90,3 @@ test('frase sem arroba consulta a conta real na Twitch', async () => {
     assert.ok(calls[1].includes('login=wesha'));
   } finally { globalThis.fetch = originalFetch; }
 });
-
-test('resgate Pix é validado e enviado ao banco apenas cifrado, nunca em texto puro', async () => {
-  const secretKey=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(env.SESSION_SECRET)));
-  const key=await crypto.subtle.importKey('raw',secretKey,'AES-GCM',false,['encrypt']);
-  const nonce=crypto.getRandomValues(new Uint8Array(12));
-  const profile={ id:'54321',login:'pessoa',name:'Pessoa',sid:crypto.randomUUID(),exp:Date.now()+3600000 };
-  const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce,
-    additionalData:enc.encode('session-v2')},key,enc.encode(JSON.stringify(profile))));
-  const url64=bytes=>Buffer.from(bytes).toString('base64url');
-  const token=url64(nonce)+'.'+url64(cipher);
-  const body={type:'submitClaim',id:'abc',details:{type:'pix',key:'123e4567-e12b-12d1-a456-426655440000',recipient:'Fulano de Tal',city:'BRASILIA'}};
-  const request=()=>new Request('https://example.workers.dev/dynamics/action',{method:'POST',
-    headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Origin:'https://hestiafps.fun'},body:JSON.stringify(body)});
-  assert.equal((await worker.fetch(request(),env)).status,200);
-  const forwarded=received.at(-1);
-  assert.equal(forwarded.dynamicAction.kind,'pix');
-  assert.ok(forwarded.dynamicAction.encryptedDetails.length>40);
-  assert.equal(forwarded.dynamicAction.details,undefined);
-  assert.ok(!JSON.stringify(forwarded).includes('Fulano'));
-  assert.ok(!JSON.stringify(forwarded).includes('123e4567'));
-  body.details.key='chave-incorreta';
-  assert.equal((await worker.fetch(request(),env)).status,400);
-});

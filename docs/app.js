@@ -160,10 +160,7 @@ async function perform(action, trigger) {
 async function authReturn() {
   const hash = new URLSearchParams(location.hash.slice(1));
   if (!hash.has('ticket') && !hash.has('erro') && !hash.has('session')) return;
-  const returnTo = sessionStorage.getItem('hestia-return-route');
-  sessionStorage.removeItem('hestia-return-route');
-  history.replaceState(null, '', location.pathname + location.search +
-    (/^#dinamicas(?:\/(?:jogo|premios|verificar|overlay))?$/.test(returnTo || '') ? returnTo : ''));
+  history.replaceState(null, '', location.pathname + location.search);
   const verifier = sessionStorage.getItem(verifierKey);
   sessionStorage.removeItem(verifierKey);
   try {
@@ -196,7 +193,6 @@ async function login(chat = false) {
     const verifier = toHex(crypto.getRandomValues(new Uint8Array(32)));
     const hashed = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
     sessionStorage.setItem(verifierKey, verifier);
-    if (location.hash.startsWith('#dinamicas')) sessionStorage.setItem('hestia-return-route', location.hash);
     location.assign(api + '/login?' + new URLSearchParams({ challenge: toHex(new Uint8Array(hashed)), ...(chat === true ? { chat: '1' } : {}) }));
   } catch { toast('Não foi possível iniciar o login. Abra o site pelo HTTPS.'); }
 }
@@ -640,10 +636,6 @@ function renderPanel() {
   if (prizes.length) prizeBox.append(prizeList);
 
   const obsBox = controlBox('Tela para o OBS');
-  const dynamicsBox = controlBox('Dinâmicas da live');
-  const dynamicsLink = create('a', 'Abrir controle das dinâmicas', 'button primary');
-  dynamicsLink.href = '#dinamicas';
-  dynamicsBox.append(dynamicsLink, create('p', 'A dinâmica aberta aparece na página do site. Os resultados ficam registrados separadamente da roleta.', 'muted note'));
   const overlay = new URL(location.pathname, location.origin);
   overlay.searchParams.set('obs', '1');
   if (demo) overlay.searchParams.set('demo', '1');
@@ -764,7 +756,6 @@ function renderPanel() {
   const categories = [
     ['rodada', 'Rodada', [roundBox]],
     ['participantes', `Participantes${round?.pendingCount ? ` (${round.pendingCount})` : ''}`, [participantBox]],
-    ['dinamicas', 'Dinâmicas', [dynamicsBox]],
     ['indicacoes', 'Indicações', [referralsBox]],
     ['premios', 'Prêmios', [prizeBox]],
     ['entregas', 'Entregas', [deliveryBox]],
@@ -791,17 +782,6 @@ function renderPanel() {
 }
 
 function renderRoute() {
-  const dynamicRoute = location.hash.startsWith('#dinamicas');
-  $('dynamics-root').hidden = !dynamicRoute;
-  document.body.classList.toggle('dyn-overlay', location.hash === '#dinamicas/overlay');
-  if (dynamicRoute) {
-    $('public-view').hidden = true;
-    $('private-panel').hidden = true;
-    import('./dynamics-ui.js?v=dynamics-35').then(module => module.show()).catch(() => toast('Dinâmicas indisponíveis.'));
-    currentRoute = 'dinamicas';
-    updateTab();
-    return;
-  }
   const requested = location.hash === '#painel';
   const active = requested && panelAllowed();
   const page = active ? 'painel' : ['premios', 'historico'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'inicio';

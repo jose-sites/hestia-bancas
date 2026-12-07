@@ -285,35 +285,3 @@ body.obs .participant-details { display:none; }
 .my-referrals { padding: 1.25rem 0 2rem; }
 .my-referrals .section-head { margin-bottom: .8rem; }
 .referral-count { display: inline-flex; align-items: center; padding: .75rem 1.1rem; border: 1px solid rgba(189,145,255,.35); border-radius: 12px; background: rgba(111,54,171,.16); color: #e1c3ff; font-weight: 700; font-size: 1.2rem; }
-.dynamics-root { min-height:70vh; padding:2.2rem 0 5rem; }
-.dyn-nav { display:flex; gap:.5rem; flex-wrap:wrap; margin-bottom:2rem; }
-.dyn-title { margin:.3rem 0; color:#fff; font:900 clamp(2.8rem,7vw,5.6rem)/.95 var(--display); text-transform:uppercase; letter-spacing:.02em; }
-.dyn-lead { color:var(--muted); font-size:1.1rem; }
-.dyn-status { color:#afece5; font-weight:700; font-variant-numeric:tabular-nums; }
-.dyn-message { color:#ffd6e9; min-height:1.5rem; }
-.dyn-confirmed { color:#a7f5e6; font-weight:700; }
-.dyn-actions { display:flex; flex-wrap:wrap; gap:.65rem; margin:1rem 0; }
-.dyn-prize { display:inline-block; padding:.7rem 1rem; border:1px solid #835cab; border-radius:12px; background:#251139; }
-.dyn-winner { font:900 clamp(1.8rem,5vw,3.5rem) var(--display); color:#e6b2ff; }
-.dyn-canvas { display:block; width:100%; aspect-ratio:16/9; height:auto; margin:1.5rem auto; border:2px solid #8652b1; border-radius:20px; box-shadow:0 0 35px #ad36ef44; }
-.dyn-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; max-width:760px; margin:1.5rem 0; padding:1.3rem; background:#20152f; border:1px solid #513967; border-radius:18px; }
-.dyn-form h2,.dyn-form input[type=search],.dyn-form select[name=gameId],.dyn-form button { grid-column:1/-1; }
-.dyn-form label { display:flex; flex-direction:column; gap:.4rem; color:#e5d4f2; }
-.dyn-form input,.dyn-form select { min-height:44px; width:100%; padding:.55rem .7rem; color:#fff; background:#160d25; border:1px solid #77529d; border-radius:8px; font:inherit; }
-.dyn-form button { justify-self:start; }
-.dyn-roster { margin:1.5rem 0; padding:1rem 1.4rem; background:#1b102a; border-radius:16px; overflow-wrap:anywhere; }
-.dyn-hash { overflow-wrap:anywhere; color:#bcaacd; font:.8rem/1.6 ui-monospace,SFMono-Regular,monospace; }
-.dyn-verification { margin:1.5rem 0; padding:1.3rem; background:#1b102a; border:1px solid #503270; border-radius:16px; }
-body.dyn-overlay { background:transparent; }
-body.dyn-overlay .topbar,body.dyn-overlay footer,body.dyn-overlay .dyn-nav,body.dyn-overlay .dyn-message { display:none; }
-body.dyn-overlay #main { width:100vw; max-width:none; padding:0; }
-body.dyn-overlay .dynamics-root { padding:.5rem; min-height:100vh; }
-body.dyn-overlay .dyn-canvas { width:min(100vw,177.7vh); max-height:calc(100vh - 6rem); margin:.4rem auto; }
-.dyn-claim { margin:1rem 0; padding:1.25rem; border:1px solid #654584; border-radius:16px; background:#1b102a; overflow-wrap:anywhere; }
-.dyn-claim h3 { margin:0 0 .5rem; color:#eec9ff; }
-.dyn-claim .dyn-form { margin:.8rem 0; }
-.dyn-mascot { display:block; width:min(100%,540px); height:auto; margin:1.3rem 0; border:1px solid #48266c; border-radius:22px; }
-.dyn-metrics { display:flex; gap:.6rem; flex-wrap:wrap; margin:.8rem 0 1.5rem; }
-.dyn-metrics span { padding:.55rem .8rem; border:1px solid #654584; border-radius:9px; background:#1d1230; color:#dfc7ff; }
-.dyn-pix-qr { display:block; width:min(100%,340px); height:auto; margin:1rem 0; border-radius:8px; background:white; image-rendering:pixelated; }
-@media(max-width:700px){.dyn-form{grid-template-columns:1fr}.dyn-form label{grid-column:1/-1}.dynamics-root{padding:1.2rem 0 3rem}.dyn-nav .button{padding:.5rem .7rem;font-size:.85rem}}
