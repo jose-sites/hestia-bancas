@@ -784,7 +784,7 @@ function renderPanel() {
 function renderRoute() {
   const requested = location.hash === '#painel';
   const active = requested && panelAllowed();
-  const page = active ? 'painel' : ['premios', 'historico'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'inicio';
+  const page = active ? 'painel' : ['premios', 'historico', 'dinamicas'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'inicio';
   const panel = $('private-panel');
   const entering = active && panel.hidden;
   panel.hidden = !active;
@@ -795,6 +795,7 @@ function renderRoute() {
   $('my-referrals').hidden = obs || page !== 'inicio' || !data?.viewer;
   $('premios').hidden = page !== 'premios';
   $('historico').hidden = page !== 'historico';
+  $('dinamicas').hidden = page !== 'dinamicas';
   if (page !== currentRoute) {
     currentRoute = page;
     if (page !== 'painel') scrollTo(0, 0);

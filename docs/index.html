@@ -12,14 +12,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=referrals-1">
-  <script src="./app.js?v=referrals-1" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=dynamics-hold-1">
+  <script src="./app.js?v=dynamics-hold-1" type="module"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="wrap nav">
       <a class="brand" href="#inicio"><img class="brand-logo" src="./logo.png" alt=""><span>HESTIA <em>BANCAS</em></span></a>
-      <nav aria-label="Menu principal"><a href="#inicio" data-tab="inicio">Roleta</a><a href="#premios" data-tab="premios">Prêmios</a><a href="#historico" data-tab="historico">Histórico</a></nav>
+      <nav aria-label="Menu principal"><a href="#inicio" data-tab="inicio">Roleta</a><a href="#dinamicas" data-tab="dinamicas">Dinâmicas</a><a href="#premios" data-tab="premios">Prêmios</a><a href="#historico" data-tab="historico">Histórico</a></nav>
       <div class="nav-actions"><a href="#painel" id="panel-toggle" class="button quiet" hidden>Painel da live</a><button type="button" id="auth" class="button login">Entrar com Twitch</button></div>
     </div>
   </header>
@@ -79,6 +79,7 @@
       <div id="history-list" class="history"></div>
       <button id="history-more" type="button" class="button quiet" hidden>Mostrar mais</button>
     </section>
+    <section id="dinamicas" class="dynamics-hold" aria-labelledby="dynamics-hold-title" hidden><div class="dynamics-hold-card"><span class="eyebrow">SALA DE DINÂMICAS</span><h1 id="dynamics-hold-title">EM PRODUÇÃO</h1><p>Os jogos estão sendo desenvolvidos separadamente. A sala vai abrir quando estiver pronta.</p><a class="button quiet" href="#inicio">Voltar à roleta</a></div></section>
     <footer><span><b>HESTIA BANCAS</b> · @hestiafps_</span><span id="mode-label" class="muted"></span></footer>
     </div>
     <section id="private-panel" class="private-panel" aria-labelledby="panel-title" hidden>

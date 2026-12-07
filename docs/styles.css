@@ -285,3 +285,5 @@ body.obs .participant-details { display:none; }
 .my-referrals { padding: 1.25rem 0 2rem; }
 .my-referrals .section-head { margin-bottom: .8rem; }
 .referral-count { display: inline-flex; align-items: center; padding: .75rem 1.1rem; border: 1px solid rgba(189,145,255,.35); border-radius: 12px; background: rgba(111,54,171,.16); color: #e1c3ff; font-weight: 700; font-size: 1.2rem; }
+
+.dynamics-hold{min-height:calc(100vh - 160px);display:grid;place-items:center;padding:5rem 0}.dynamics-hold-card{width:min(640px,100%);padding:clamp(2rem,7vw,5rem);text-align:center;border:1px solid #6a3b91;border-radius:28px;background:radial-gradient(circle at 50% 0,#522574,#1b1029 75%);box-shadow:0 24px 100px #09050e88}.dynamics-hold h1{font:900 clamp(3rem,10vw,6rem)/.95 var(--display);margin:1rem 0;color:#f4eaff}.dynamics-hold p{color:#d0bddf;margin:0 0 2rem}.dynamics-hold .button{margin:auto}
