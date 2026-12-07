@@ -1,5 +1,8 @@
 import { captureEmailFromChat, clearHistory, command, confirmFromChat, emptyState, snapshot } from '../docs/engine.js';
 import { parseReferralPhrase, validReferral } from '../docs/referrals.js';
+import { dynamicsRequest, prepareDynamics } from './dynamics.js';
+import { pixPayload, pixKeyKind, validatePixPayload } from '../docs/pix.js';
+import { parseContactEmail } from '../docs/contact.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -96,6 +99,69 @@ async function unseal(type, token, env) {
   } catch {
     return null;
   }
+}
+
+async function encryptClaim(details, env) {
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce,
+    additionalData: encoder.encode('dynamic-claim-v1') }, await key(env), encoder.encode(JSON.stringify(details)));
+  return `${base64(nonce)}.${base64(new Uint8Array(ciphertext))}`;
+}
+
+async function decryptClaim(token, env) {
+  if (!token || token.length > 6000) return null;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [nonce,cipher] = parts.map(unbase64);
+    const bytes = await crypto.subtle.decrypt({ name:'AES-GCM',iv:nonce,
+      additionalData:encoder.encode('dynamic-claim-v1') }, await key(env), cipher);
+    return JSON.parse(decoder.decode(bytes));
+  } catch { return null; }
+}
+
+function claimDetails(input) {
+  if (!input || !['pix','platform','custom'].includes(input.type)) throw new RequestError(400,'Tipo de resgate inválido.');
+  if (input.type === 'pix') {
+    const key = String(input.key ?? '').trim();
+    if (!pixKeyKind(key)) throw new RequestError(400,'Chave Pix inválida.');
+    const recipient = String(input.recipient || '').trim(), city = String(input.city || '').trim();
+    try { pixPayload({ key, recipient, city }); }
+    catch (error) { throw new RequestError(400,error.message); }
+    return { type:'pix',key,keyType:pixKeyKind(key),recipient,city };
+  }
+  if (input.type === 'platform') {
+    const method = String(input.method || '');
+    if (!['email','phone','accountId','username','code','pixCode'].includes(method)) throw new RequestError(400,'Forma de identificação inválida.');
+    let value = String(input.value || '').trim();
+    if (!value || value.length > 400 || /[\u0000-\u001f]/.test(value)) throw new RequestError(400,'Identificação inválida.');
+    if (method === 'email') {
+      try { value = parseContactEmail(value).email; }
+      catch (error) { throw new RequestError(400,error.message); }
+    }
+    if (method === 'phone' && !/^\+?\d{9,15}$/.test(value)) throw new RequestError(400,'Telefone inválido.');
+    if (method === 'pixCode' && !validatePixPayload(value)) throw new RequestError(400,'Código Pix inválido.');
+    return { type:'platform',method,value };
+  }
+  const text = String(input.text || '').trim();
+  if (!text || text.length > 400 || /[\u0000-\u001f]/.test(text)) throw new RequestError(400,'Dados inválidos.');
+  return { type:'custom',text };
+}
+
+async function privateDynamicsResponse(response, env) {
+  if (!response.ok) return response;
+  const view = await response.json();
+  for (const claim of view.claims || []) {
+    if (claim.encryptedDetails) {
+      claim.details = await decryptClaim(claim.encryptedDetails, env);
+      delete claim.encryptedDetails;
+      if (claim.details?.type === 'pix' && claim.prize.type === 'pix') {
+        claim.details.code = pixPayload({ key:claim.details.key, recipient:claim.details.recipient,
+          city:claim.details.city, amount:(claim.prize.amountCents / 100).toFixed(2) });
+      }
+    }
+  }
+  return json(view);
 }
 
 function redirect(url) {
@@ -270,9 +336,12 @@ async function handle(request, env, url) {
   if (request.method === 'GET' && url.pathname === '/login') return login(url, env);
   if (request.method === 'GET' && url.pathname === '/oauth/callback') return callback(url, env);
   if (request.method === 'POST' && url.pathname === '/session') return redeem(request, env);
-  const mutation = url.pathname === '/action' && request.method === 'POST';
+  const dynamicsMutation = url.pathname === '/dynamics/action' && request.method === 'POST';
+  const dynamicsState = url.pathname === '/dynamics/state' && request.method === 'GET';
+  const dynamicsTrack = url.pathname === '/dynamics/track' && request.method === 'POST';
+  const mutation = (url.pathname === '/action' && request.method === 'POST') || dynamicsMutation;
   const logout = url.pathname === '/logout' && request.method === 'POST';
-  if (!mutation && !logout && !(url.pathname === '/state' && request.method === 'GET')) return json({ error: 'Endpoint indisponível.' }, 404);
+  if (!mutation && !logout && !dynamicsState && !dynamicsTrack && !(url.pathname === '/state' && request.method === 'GET')) return json({ error: 'Endpoint indisponível.' }, 404);
   const token = request.headers.get('Authorization')?.match(/^Bearer (\S+)$/i)?.[1];
   const user = await unseal('session-v2', token, env);
   if ((token || mutation || logout) && !user) return json({ error: 'Entre com a Twitch para continuar.' }, 401);
@@ -282,9 +351,23 @@ async function handle(request, env, url) {
     sessionId: user.sid, expires: user.exp,
   } : null;
   if (logout) return roomRequest(env, 'logout', { actor });
+  if (dynamicsState) return privateDynamicsResponse(await roomRequest(env, 'dynamics-state', { actor }), env);
+  if (dynamicsTrack) {
+    const tracked = await readJson(request,512);
+    return roomRequest(env,'dynamics-track',{ dynamicAction:{...tracked,type:'track'} });
+  }
   if (!mutation) return roomRequest(env, 'state', { actor });
   const action = await readJson(request, 2048);
   if (!action || typeof action.type !== 'string') return json({ error: 'Ação inválida.' }, 400);
+  if (dynamicsMutation) {
+    if (action.type === 'submitClaim') {
+      if (!user) return json({ error:'Entre com a Twitch para resgatar.' },401);
+      action.encryptedDetails = await encryptClaim(claimDetails(action.details), env);
+      action.kind = action.details.type;
+      delete action.details;
+    }
+    return privateDynamicsResponse(await roomRequest(env,'dynamics-action',{ dynamicAction:action,actor }),env);
+  }
   return roomRequest(env, 'action', { action, actor });
 }
 
@@ -319,10 +402,11 @@ export class Giro {
     this.storage.sql.exec('CREATE INDEX IF NOT EXISTS session_marks_exp ON session_marks(expires)');
     this.storage.sql.exec('CREATE TABLE IF NOT EXISTS referrals (viewer_id TEXT PRIMARY KEY, viewer_login TEXT NOT NULL, viewer_name TEXT NOT NULL, referrer_id TEXT NOT NULL, referrer_login TEXT NOT NULL, referrer_name TEXT NOT NULL, created_at INTEGER NOT NULL)');
     this.storage.sql.exec('CREATE INDEX IF NOT EXISTS referrals_referrer ON referrals(referrer_id)');
+    prepareDynamics(this.storage.sql);
   }
 
   async fetch(request) {
-    const { action, actor, id, exp, status, eventId, chatterId, channelId, sentAt, ownerId, text, viewer, referrer } = await request.json();
+    const { action, dynamicAction, actor, id, exp, status, eventId, chatterId, channelId, sentAt, ownerId, text, viewer, referrer } = await request.json();
     const path = new URL(request.url).pathname;
     const now = Date.now();
     const sql = this.storage.sql;
@@ -349,6 +433,10 @@ export class Giro {
       } catch (error) {
         if (state.round?.phase !== 'prizeSpin') throw error;
       }
+    }
+    if (path === '/dynamics-state' || path === '/dynamics-action' || path === '/dynamics-track') {
+      try { return json(await dynamicsRequest(sql, path === '/dynamics-state' ? null : dynamicAction, actor, now)); }
+      catch (error) { return json({ error: error.status ? error.message : 'Serviço temporariamente indisponível.' }, error.status || 500); }
     }
     if (path === '/chat-status') {
       if (!['off', 'pending', 'enabled'].includes(status)) return json({ error: 'Estado inválido.' }, 400);
