@@ -56,7 +56,7 @@ A página **Dinâmicas** abre uma sala com seis jogos. Quem participa sai do sor
 | --- | --- | --- |
 | 🐎 Corrida de Cavalos | a apresentadora, o OBS e quem está correndo | os primeiros a cruzar a linha |
 | 🐒 Escalada do Macaco | a apresentadora, o OBS e quem está subindo | os primeiros a chegar no topo |
-| ⚽ Disputa de Pênaltis | só a apresentadora e o OBS | grupo de cinco cobranças e mata-mata |
+| ⚽ Disputa de Pênaltis | só a apresentadora e o OBS | todo mundo bate por rodada, quem perde para o goleiro sai |
 | 💎 Mina de Ouro | só a apresentadora e o OBS | os últimos de pé |
 
 A visibilidade de cada dinâmica pode ser trocada no controle. O tamanho do pódio e os prêmios de cada posição (por exemplo `Banca dobrada, 30 reais, 20 reais`) são configurados ao criar.

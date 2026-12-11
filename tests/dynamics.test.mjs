@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   GAMES, GAME_IDS, META, armaDe, bananaFromChat, dynamicsCommand, dynamicsSnapshot,
-  ordemPorPosicao, rng, settleDynamics, simulateClimb, simulateLeg, simulateMines,
+  ordemPorPosicao, PENALTI_MS, rng, settleDynamics, simulateClimb, simulateLeg, simulateMines,
   simulatePenalties, simulateRace,
 } from '../docs/dynamics.js';
 
@@ -411,5 +411,49 @@ test('as duas pistas sorteiam quinze pessoas por padrão', () => {
     act(state, 'criar', { game, lanes: GAMES[game].defaultSeats });
     act(state, 'sortear');
     assert.equal(state.dynamics.players.length, 15, game);
+  }
+});
+
+test('o pênalti elimina até sobrar o pódio e todo chute tem um desfecho', () => {
+  for (const count of [4, 8, 15, 30]) {
+    const sim = simulatePenalties(count * 97 + 5, count, { podium: 3 });
+    const saiu = sim.rodadas.flatMap(r => r.saiu);
+    assert.equal(count - saiu.length, 3, `sobraram diferente de 3 com ${count}`);
+    assert.equal(new Set(saiu).size, saiu.length, 'alguém foi eliminado duas vezes');
+    assert.equal(sim.ordem.length, count);
+    assert.equal(new Set(sim.ordem).size, count);
+    let total = 0;
+    for (const rodada of sim.rodadas) {
+      total += rodada.chutes.length;
+      for (const chute of rodada.chutes) {
+        assert.ok(chute.canto >= 0 && chute.canto <= 2, 'canto fora da faixa');
+        assert.ok(chute.pulo >= 0 && chute.pulo <= 2, 'pulo do goleiro fora da faixa');
+        assert.ok([0, 1].includes(chute.altura));
+        // Gol, defesa ou fora: nunca os três falsos nem dois verdadeiros.
+        assert.equal([chute.gol, chute.defendeu, chute.fora].filter(Boolean).length, 1,
+          'cobrança sem desfecho claro');
+      }
+      // Quem saiu na rodada tinha que ter perdido a cobrança dela.
+      for (const i of rodada.saiu) {
+        assert.equal(rodada.chutes.find(c => c.i === i).gol, false, 'eliminou quem fez gol');
+      }
+    }
+    assert.equal(sim.totalChutes, total);
+  }
+});
+
+test('o goleiro aperta a cada rodada, senão a disputa não acabaria', () => {
+  const sim = simulatePenalties(777, 24, { podium: 3 });
+  for (let r = 1; r < sim.rodadas.length; r++) {
+    assert.ok(sim.rodadas[r].defesa >= sim.rodadas[r - 1].defesa, 'o goleiro piorou');
+  }
+  assert.ok(sim.rodadas.length <= 12, 'disputa longa demais: ' + sim.rodadas.length);
+});
+
+test('a animação do pênalti cabe num tempo de live', () => {
+  for (const [count, limite] of [[8, 30], [15, 60], [30, 130]]) {
+    const sim = simulatePenalties(count * 11, count, { podium: 3 });
+    const segundos = (2500 + sim.totalChutes * PENALTI_MS) / 1000;
+    assert.ok(segundos <= limite, `${count} pessoas levariam ${segundos.toFixed(0)}s`);
   }
 });

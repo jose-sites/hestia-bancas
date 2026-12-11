@@ -74,7 +74,7 @@ export const GAMES = {
   },
   futebol: {
     nome: 'Disputa de Pênaltis', publico: false, decide: false,
-    resumo: 'Todo mundo bate cinco pênaltis. Os melhores vão para o mata-mata até sobrar o pódio.',
+    resumo: 'Todo mundo bate um pênalti por rodada. Quem perde para o goleiro sai. Vai até sobrar o pódio.',
     maxPlayers: 30, minPlayers: 2, defaultSeats: 30,
   },
   mina: {
@@ -141,45 +141,47 @@ export function simulateClimb(seed, count, config = {}) {
   return { pista, eventos, ordem, meta, passos };
 }
 
-// Pênaltis: todo mundo bate cinco, os melhores entram no mata-mata.
+// Pênaltis por eliminação: todo mundo bate uma, quem perde sai, até sobrar
+// o pódio. O formato antigo era fase de grupos mais chaveamento, que dava uma
+// tabela cheia de número e nada para assistir. Assim cada cobrança é um
+// momento, e a tela tem gol, goleiro e bola.
+export const PENALTI_MS = 1150;
+
 export function simulatePenalties(seed, count, config = {}) {
   const random = rng(seed);
-  const podium = config.podium || 3;
-  const cobrancas = config.cobrancas || 5;
-  const pontaria = Array.from({ length: count }, () => 0.5 + random() * 0.42);
-  const grupo = Array.from({ length: count }, (_, i) => {
-    const chutes = Array.from({ length: cobrancas }, () => {
-      const gol = random() < pontaria[i];
-      return { gol, canto: Math.floor(random() * 3), altura: Math.floor(random() * 2) };
+  const podium = Math.min(config.podium || 3, Math.max(1, count - 1));
+  // Pontaria de cada um, estável do começo ao fim.
+  const pontaria = Array.from({ length: count }, () => 0.62 + random() * 0.3);
+  let vivos = Array.from({ length: count }, (_, i) => i);
+  const rodadas = [];
+  const eliminados = [];
+  let defesa = 0.45; // o goleiro melhora a cada rodada, senão não acaba nunca
+  let guarda = 0;
+
+  while (vivos.length > podium && guarda++ < 40) {
+    const chutes = vivos.map(i => {
+      const canto = Math.floor(random() * 3);
+      const altura = random() < 0.45 ? 1 : 0;
+      const pulo = Math.floor(random() * 3);
+      const acertouLado = pulo === canto;
+      // Chute alto é mais difícil de defender, mesmo com o goleiro no canto.
+      const chanceDefesa = acertouLado ? defesa * (altura ? 0.55 : 1) : 0.02;
+      const errouFeio = random() > pontaria[i];
+      const defendeu = !errouFeio && random() < chanceDefesa;
+      return { i, canto, altura, pulo, gol: !errouFeio && !defendeu, defendeu, fora: errouFeio };
     });
-    return { i, gols: chutes.filter(c => c.gol).length, chutes, desempate: random() };
-  });
-  const classificados = [...grupo].sort((a, b) => b.gols - a.gols || b.desempate - a.desempate);
-  // Mata-mata só quando há gente suficiente para valer a pena.
-  const vagas = Math.min(count, Math.max(podium, 2 ** Math.ceil(Math.log2(Math.max(2, podium)))) * 2);
-  const chave = classificados.slice(0, vagas).map(e => e.i);
-  const fases = [];
-  let atual = chave;
-  while (atual.length > podium && atual.length > 1) {
-    const confrontos = [];
-    const proxima = [];
-    for (let k = 0; k < atual.length; k += 2) {
-      const a = atual[k];
-      const b = atual[k + 1];
-      if (b === undefined) { confrontos.push({ a, b: null, golsA: 0, golsB: 0, vencedor: a }); proxima.push(a); continue; }
-      let golsA = 0;
-      let golsB = 0;
-      for (let t = 0; t < 3; t++) { if (random() < pontaria[a]) golsA++; if (random() < pontaria[b]) golsB++; }
-      while (golsA === golsB) { if (random() < pontaria[a]) golsA++; if (random() < pontaria[b]) golsB++; }
-      const vencedor = golsA > golsB ? a : b;
-      confrontos.push({ a, b, golsA, golsB, vencedor });
-      proxima.push(vencedor);
+    let perderam = chutes.filter(c => !c.gol).map(c => c.i);
+    // Nunca eliminar a ponto de ficar menos gente que o pódio.
+    if (vivos.length - perderam.length < podium) perderam = perderam.slice(0, vivos.length - podium);
+    rodadas.push({ chutes, saiu: perderam, defesa });
+    for (const i of perderam) {
+      vivos = vivos.filter(v => v !== i);
+      eliminados.unshift(i);
     }
-    fases.push(confrontos);
-    atual = proxima;
+    defesa = Math.min(0.82, defesa + 0.09);
   }
-  const resto = classificados.map(e => e.i).filter(i => !atual.includes(i));
-  return { grupo, chave, fases, ordem: [...atual, ...resto] };
+  const total = rodadas.reduce((soma, r) => soma + r.chutes.length, 0);
+  return { rodadas, pontaria, ordem: [...vivos, ...eliminados], totalChutes: total };
 }
 
 // Mina de ouro: cada rodada sai quem achar bomba, até sobrar o pódio.
@@ -530,7 +532,10 @@ export function dynamicsCommand(state, action, actor, now = Date.now()) {
     if (['futebol', 'mina'].includes(dyn.game)) {
       dyn.seed = randomSeed();
       const resultado = simulate(dyn.game, dyn.seed, dyn.players.length, dyn.config);
-      dyn.revealAt = now + (dyn.game === 'futebol' ? 16000 : 14000);
+      // Cada pênalti é uma cena; o tempo total sai da conta de cobranças.
+      dyn.revealAt = now + (dyn.game === 'futebol'
+        ? Math.min(150000, 2500 + (resultado.totalChutes || 10) * PENALTI_MS)
+        : 14000);
       dyn.pendente = resultado.ordem;
       return;
     }
