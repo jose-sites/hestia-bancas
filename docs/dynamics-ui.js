@@ -1,7 +1,8 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, META, PISTAS, simulateLeg } from './dynamics.js?v=foto-1';
-import { ICONES, SPRITES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=foto-1';
+import { CORES, GAMES, GAME_IDS, META, PISTAS, simulateLeg } from './dynamics.js?v=parede-1';
+import { ajustaRelogio } from './engine.js?v=parede-1';
+import { ICONES, SPRITES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=parede-1';
 
 const iconeDe = (game) => ICONES[game] || 'ficha';
 
@@ -31,6 +32,21 @@ function clock(ms) {
 
 // A volta atual, recalculada igual no navegador a partir do que o servidor manda.
 const legCache = new Map();
+// Camadas que não mudam de quadro para quadro ficam desenhadas de lado e só
+// são copiadas. A arquibancada são 420 retângulos, e redesenhá-la 60 vezes por
+// segundo é trabalho jogado fora que sobra para a máquina que está no ar.
+const camadas = new Map();
+function camadaFixa(chave, largura, altura, pinta) {
+  const atual = camadas.get(chave);
+  if (atual && atual.width === largura && atual.height === altura) return atual;
+  const tela = document.createElement('canvas');
+  tela.width = Math.max(1, Math.round(largura));
+  tela.height = Math.max(1, Math.round(altura));
+  pinta(tela.getContext('2d'), tela.width, tela.height);
+  camadas.set(chave, tela);
+  if (camadas.size > 8) camadas.delete(camadas.keys().next().value);
+  return tela;
+}
 function getLeg(dyn) {
   const c = dyn.corrida;
   if (!c) return null;
@@ -44,11 +60,19 @@ function getLeg(dyn) {
 }
 
 // Quanto da volta já passou. Na janela de banana todo mundo fica parado.
+let ultimaVolta = { chave: '', valor: 0 };
 function legProgress(dyn, offset) {
   const c = dyn.corrida;
   if (!c || c.fase !== 'correndo') return 1;
   const span = Math.max(1, c.fim - c.inicio);
-  return Math.min(1, Math.max(0, (Date.now() + offset - c.inicio) / span));
+  const bruto = Math.min(1, Math.max(0, (Date.now() + (offset || 0) - c.inicio) / span));
+  const chave = `${dyn.seed}:${c.volta}`;
+  if (ultimaVolta.chave !== chave) ultimaVolta = { chave, valor: 0 };
+  // Trava de segurança: a corrida nunca anda para trás. Se mesmo com o relógio
+  // suavizado a medição recuar, o quadro repete o anterior em vez de puxar os
+  // cavalos de volta, que é o que dá a impressão de travada.
+  ultimaVolta.valor = Math.max(ultimaVolta.valor, bruto);
+  return ultimaVolta.valor;
 }
 
 function trackValue(linha, progresso) {
@@ -114,32 +138,37 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
   ctx.fillRect(0, 0, largura, total);
   ctx.textBaseline = 'middle';
 
-  const fixo = rngLocal(dyn.seed || 1);
   if (espaco) {
-    // Estrelas em duas camadas que andam com a câmera em velocidades
-    // diferentes. É a parallax que faz o fundo parecer ter distância.
-    for (const [qtd, taxa, brilho] of [[70, 0.12, 0.45], [46, 0.34, 0.85]]) {
-      for (let e = 0; e < qtd; e++) {
-        const ex = ((fixo() * mundoW - cam * taxa) % (largura + 40) + largura + 40) % (largura + 40) - 20;
-        const ey = fixo() * total;
-        ctx.fillStyle = `rgba(255,255,255,${(0.18 + fixo() * 0.6) * brilho})`;
-        ctx.beginPath();
-        ctx.arc(ex, ey, 0.5 + fixo() * 1.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
+    // Estrelas em duas camadas desenhadas uma vez e repetidas lado a lado. A
+    // parallax vem de deslocar cada camada por uma fração da câmera, e é ela
+    // que dá a impressão de que o fundo está longe.
+    for (const [n, qtd, taxa, brilho] of [[0, 70, 0.12, 0.45], [1, 46, 0.34, 0.85]]) {
+      const faixa = camadaFixa(`estrelas:${dyn.seed}:${n}`, largura, total, (c2, w, h) => {
+        const r = rngLocal((dyn.seed || 1) + n * 7717);
+        for (let e = 0; e < qtd; e++) {
+          c2.fillStyle = `rgba(255,255,255,${(0.18 + r() * 0.6) * brilho})`;
+          c2.beginPath();
+          c2.arc(r() * w, r() * h, 0.5 + r() * 1.5, 0, Math.PI * 2);
+          c2.fill();
+        }
+      });
+      const desvio = ((-cam * taxa) % largura + largura) % largura;
+      ctx.drawImage(faixa, desvio - largura, 0);
+      ctx.drawImage(faixa, desvio, 0);
     }
   } else {
     // Arquibancada: um bloco escuro com gente miúda, e o alambrado na frente.
-    ctx.fillStyle = '#231634';
-    ctx.fillRect(pistaX, 6, pistaW + 6, ceu - 16);
-    for (let g = 0; g < 420; g++) {
-      const gx = pistaX + fixo() * (pistaW + 6);
-      const gy = 10 + fixo() * (ceu - 24);
-      ctx.fillStyle = `rgba(${150 + fixo() * 90 | 0},${120 + fixo() * 90 | 0},${170 + fixo() * 80 | 0},${0.25 + fixo() * 0.4})`;
-      ctx.fillRect(gx, gy, 2.6, 2.6);
-    }
-    ctx.fillStyle = '#0f0a19';
-    ctx.fillRect(pistaX, ceu - 11, pistaW + 6, 5);
+    ctx.drawImage(camadaFixa(`arquibancada:${dyn.seed}`, pistaW + 6, ceu, (c2, w, h) => {
+      const r = rngLocal(dyn.seed || 1);
+      c2.fillStyle = '#231634';
+      c2.fillRect(0, 6, w, h - 16);
+      for (let g = 0; g < 420; g++) {
+        c2.fillStyle = `rgba(${150 + r() * 90 | 0},${120 + r() * 90 | 0},${170 + r() * 80 | 0},${0.25 + r() * 0.4})`;
+        c2.fillRect(r() * w, 10 + r() * (h - 24), 2.6, 2.6);
+      }
+      c2.fillStyle = '#0f0a19';
+      c2.fillRect(0, h - 11, w, 5);
+    }), pistaX, 0);
   }
 
   ctx.save();
@@ -429,97 +458,276 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
 function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
   const count = dyn.players.length;
   const largura = 1000;
-  const altura = 440;
+  const altura = 520;
   if (ctx.canvas.width !== largura || ctx.canvas.height !== altura) {
     ctx.canvas.width = largura;
     ctx.canvas.height = altura;
   }
-  const colunaW = largura / count;
-  const base = altura - 34;
-  const topo = 40;
   const lava = dyn.corrida?.cenario === 'lava';
-  ctx.clearRect(0, 0, largura, altura);
-  ctx.fillStyle = lava ? '#190a0a' : '#130c20';
-  ctx.fillRect(0, 0, largura, altura);
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-  ctx.fillStyle = lava ? '#ffb08a' : '#ffd58b';
-  ctx.font = '800 14px system-ui, sans-serif';
-  ctx.fillText(lava ? 'SALVAÇÃO' : 'TOPO', largura / 2, 18);
-  if (!lava) {
-    drawArt(ctx, 'banana', '', largura / 2 - 44, 18, 26);
-    drawArt(ctx, 'banana', '', largura / 2 + 44, 18, 26);
-  }
-  ctx.strokeStyle = '#ffd58b44';
-  ctx.beginPath();
-  ctx.moveTo(0, topo);
-  ctx.lineTo(largura, topo);
-  ctx.stroke();
-  // A lava cola no último sobrevivente em vez de subir no relógio. Assim ela
-  // está sempre na cola de alguém, e nunca engole quem ainda está na disputa.
-  let nivelLava = 0;
+  const faixaX = 58;                       // fita da parede inteira, à esquerda
+  const pistaX = faixaX + 26;
+  const pistaW = largura - pistaX - 16;
+  const colunaW = pistaW / count;
+  const topoTela = 46;
+  const baseTela = altura - 26;
+  const janela = baseTela - topoTela;
+
+  // A parede é mais alta que a tela e a câmera sobe junto com quem está na
+  // frente. Era isso que faltava aqui: antes a subida inteira cabia na tela, e
+  // os macacos ficavam do tamanho de uma moeda.
+  const zoom = Math.max(1, dyn.corrida?.zoom ?? 2.4);
+  const mundoH = janela * zoom;
+  const alturaDe = i => trackValue(sim.pista[i], progresso) / META;
+  const todos = dyn.players.map((_, i) => alturaDe(i));
+  const lider = todos.length ? Math.max(...todos) : 0;
+
+  // Nível da lava em unidades do mundo: ela cola embaixo do último vivo e
+  // nunca engole quem ainda está na disputa. Precisa sair antes da câmera,
+  // porque é ele que decide o enquadramento.
+  let lavaMundo = -1;
   if (lava) {
     const vivos = dyn.corrida.vivos || dyn.players.map((_, i) => i);
-    const alturas = vivos.map(i => base - (trackValue(sim.pista[i], progresso) / META) * (base - topo));
-    const ultimo = alturas.length ? Math.max(...alturas) : base;
+    const alturas = vivos.map(i => todos[i] * mundoH);
+    const ultimo = alturas.length ? Math.min(...alturas) : 0;
     const voltas = Math.max(1, dyn.corrida.voltas);
     const andado = (dyn.corrida.volta - 1 + (dyn.corrida.fase === 'correndo' ? progresso : 1)) / voltas;
-    // Um piso que sobe com as voltas, para a lava avançar mesmo se ninguém subir.
-    nivelLava = Math.min(base + 10, Math.min(ultimo + 34, base - andado * (base - topo) * 0.55));
+    lavaMundo = Math.min(ultimo - 20, Math.max(andado * mundoH * 0.5, ultimo - 110));
   }
+
+  // Na escalada a câmera segue quem está na frente. Na lava não dá: a graça
+  // está embaixo, e seguindo o líder a lava fica fora da tela a corrida
+  // inteira. Então o quadro tenta pegar a lava e o líder juntos, e quando não
+  // cabem os dois, a lava ganha — quem está em perigo é quem importa ali.
+  let cam;
+  if (lava) {
+    const baixo = Math.max(0, lavaMundo - janela * 0.1);
+    const alto = lider * mundoH + 70;
+    cam = alto - baixo <= janela ? (baixo + alto - janela) / 2 : baixo;
+  } else {
+    cam = lider * mundoH - janela * 0.6;
+  }
+  cam = Math.max(0, Math.min(mundoH - janela, cam));
+  const telaY = p => baseTela - (p * mundoH - cam);
+
+  ctx.clearRect(0, 0, largura, altura);
+  ctx.fillStyle = lava ? '#150707' : '#0d1510';
+  ctx.fillRect(0, 0, largura, altura);
+  ctx.textBaseline = 'middle';
+
+  // Parede ao fundo, desenhada uma vez e repetida conforme a câmera sobe.
+  const parede = camadaFixa(`parede:${lava ? 'lava' : 'cipo'}:${dyn.seed}`, pistaW, 320, (c2, w, h) => {
+    const r = rngLocal((dyn.seed || 1) + 33);
+    c2.fillStyle = lava ? '#1d0b09' : '#101a13';
+    c2.fillRect(0, 0, w, h);
+    if (lava) {
+      // Rocha: camadas horizontais e fendas, em vez de bolhas.
+      for (let c = 0; c < 26; c++) {
+        const cy = r() * h;
+        c2.fillStyle = `rgba(${44 + r() * 34 | 0},${20 + r() * 14 | 0},${16 + r() * 10 | 0},.6)`;
+        c2.fillRect(0, cy, w, 4 + r() * 16);
+      }
+      c2.lineWidth = 1;
+      for (let f = 0; f < 110; f++) {
+        let fx = r() * w;
+        let fy = r() * h;
+        c2.strokeStyle = `rgba(${12 + r() * 14 | 0},6,4,.75)`;
+        c2.beginPath();
+        c2.moveTo(fx, fy);
+        for (let t = 0; t < 4; t++) {
+          fx += (r() - 0.5) * 26;
+          fy += r() * 16;
+          c2.lineTo(fx, fy);
+        }
+        c2.stroke();
+      }
+    } else {
+      // Folhagem: muitas folhas pequenas e inclinadas, em três tons de verde.
+      for (let l = 0; l < 900; l++) {
+        const lx = r() * w;
+        const ly = r() * h;
+        const comp = 4 + r() * 9;
+        const tom = r();
+        c2.save();
+        c2.translate(lx, ly);
+        c2.rotate((r() - 0.5) * 2.4);
+        c2.fillStyle = tom < 0.45
+          ? `rgba(${18 + r() * 14 | 0},${46 + r() * 20 | 0},${26 + r() * 12 | 0},.85)`
+          : tom < 0.85
+            ? `rgba(${26 + r() * 18 | 0},${70 + r() * 26 | 0},${38 + r() * 16 | 0},.8)`
+            : `rgba(${44 + r() * 24 | 0},${104 + r() * 30 | 0},${56 + r() * 20 | 0},.75)`;
+        c2.beginPath();
+        c2.ellipse(0, 0, comp, comp * 0.42, 0, 0, Math.PI * 2);
+        c2.fill();
+        c2.restore();
+      }
+    }
+  });
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pistaX, 0, pistaW, altura);
+  ctx.clip();
+  const desvio = ((cam * 0.45) % parede.height + parede.height) % parede.height;
+  for (let y = -parede.height + desvio; y < altura + parede.height; y += parede.height) {
+    ctx.drawImage(parede, pistaX, Math.round(y));
+  }
+
+  // Marcas de altura passando: sem elas não dá para sentir que subiu.
+  for (const [p, texto] of [[0, 'BASE'], [0.25, '¼'], [0.5, 'METADE'], [0.75, '¾']]) {
+    const y = telaY(p);
+    if (y < -20 || y > altura + 20) continue;
+    ctx.fillStyle = 'rgba(255,255,255,.1)';
+    ctx.fillRect(pistaX, y, pistaW, 1);
+    ctx.textAlign = 'left';
+    ctx.font = '700 10px system-ui, sans-serif';
+    // Pílula atrás do rótulo: em cima da folhagem o texto sumia.
+    ctx.fillStyle = 'rgba(8,10,8,.6)';
+    roundRect(ctx, pistaX + 3, y - 16, ctx.measureText(texto).width + 10, 15, 5);
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    ctx.fillText(texto, pistaX + 8, y - 8);
+  }
+
+  // O topo só aparece quando a câmera chega perto dele.
+  const yTopo = telaY(1);
+  if (yTopo < altura + 30) {
+    ctx.fillStyle = lava ? '#3b2016' : '#2a3f2d';
+    ctx.fillRect(pistaX, yTopo - 16, pistaW, 16);
+    ctx.fillStyle = lava ? '#ffb08a' : '#ffd58b';
+    ctx.fillRect(pistaX, yTopo - 18, pistaW, 2);
+    ctx.textAlign = 'center';
+    ctx.font = '800 15px system-ui, sans-serif';
+    ctx.fillStyle = lava ? '#ffb08a' : '#ffd58b';
+    ctx.fillText(lava ? 'SALVAÇÃO' : 'TOPO', pistaX + pistaW / 2, yTopo - 32);
+  }
+
+  const yLava = lava ? baseTela - (lavaMundo - cam) : altura + 999;
+
+  // Cipós e bichos.
   for (let i = 0; i < count; i++) {
-    const x = colunaW * (i + 0.5);
-    const avanco = trackValue(sim.pista[i], progresso) / META;
-    const y = base - avanco * (base - topo);
+    const x = pistaX + colunaW * (i + 0.5);
+    const cor = dyn.players[i].cor || CORES[i % CORES.length];
     const fora = (dyn.corrida?.eliminados || []).includes(i);
-    ctx.globalAlpha = fora ? 0.45 : 1;
-    // Cipó.
-    ctx.strokeStyle = lava ? '#4a2a22' : '#3a2a4e';
-    ctx.lineWidth = Math.max(2, Math.min(6, colunaW * 0.08));
+    const y = telaY(todos[i]);
+    ctx.globalAlpha = fora ? 0.42 : 1;
+    // Cipó inteiro, do pé ao topo, com a parte já subida na cor da pessoa.
+    ctx.strokeStyle = lava ? '#55301f' : '#6b4a26';
+    ctx.lineWidth = Math.max(3, colunaW * 0.11);
     ctx.beginPath();
-    ctx.moveTo(x, base);
-    ctx.lineTo(x, topo);
+    ctx.moveTo(x, telaY(0));
+    ctx.lineTo(x, yTopo);
     ctx.stroke();
-    ctx.strokeStyle = (dyn.players[i].cor || CORES[i % CORES.length]) + '66';
+    ctx.strokeStyle = cor + '55';
     ctx.beginPath();
-    ctx.moveTo(x, base);
+    ctx.moveTo(x, telaY(0));
     ctx.lineTo(x, y);
     ctx.stroke();
-    // Macaco. Quem a lava pegou afunda nela, em vez de ficar boiando acima.
-    const yDesenho = fora ? Math.max(y, nivelLava + 14) : y;
-    drawFigura(ctx, SPRITES[dyn.game] || 'macaco', dyn.players[i].cor || CORES[i % CORES.length],
-      x, yDesenho, Math.max(20, Math.min(52, colunaW * 1.1)), tempo + i * 110, progresso >= 1,
-      Math.max(26, Math.min(64, colunaW * 1.5)));
-    if (dyn.me?.lugar === i && dyn.minhaBanana?.restantes === 0) {
+
+    const yBicho = fora && lava ? Math.max(y, yLava + 12) : y;
+    if (yBicho < -10) {
+      // Subiu acima do quadro: vira uma setinha no alto, com o número.
+      ctx.fillStyle = cor;
+      ctx.beginPath();
+      ctx.moveTo(x, topoTela - 16);
+      ctx.lineTo(x - 6, topoTela - 7);
+      ctx.lineTo(x + 6, topoTela - 7);
+      ctx.closePath();
+      ctx.fill();
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#9d8bb5';
-      ctx.font = `600 ${Math.min(11, colunaW * 0.3)}px system-ui, sans-serif`;
-      ctx.fillText(`acabou ${dyn.corrida?.arma?.artigo || 'a'} ${dyn.corrida?.arma?.nome || 'banana'}`,
-        x, y - 18);
+      ctx.font = '800 10px system-ui, sans-serif';
+      ctx.fillText(String(dyn.players[i].numero ?? i + 1), x, topoTela + 2);
+    } else if (yBicho < altura + 40) {
+      const tam = Math.max(26, Math.min(64, colunaW * 1.25));
+      ctx.fillStyle = 'rgba(0,0,0,.3)';
+      ctx.beginPath();
+      ctx.ellipse(x, yBicho + tam * 0.32, tam * 0.3, tam * 0.08, 0, 0, Math.PI * 2);
+      ctx.fill();
+      drawFigura(ctx, SPRITES[dyn.game] || 'macaco', cor, x, yBicho, tam,
+        tempo + i * 110, progresso >= 1, tam * 1.1);
+      ctx.fillStyle = cor;
+      roundRect(ctx, x - 11, yBicho + tam * 0.46, 22, 15, 5);
+      ctx.fillStyle = '#180d26';
+      ctx.textAlign = 'center';
+      ctx.font = '800 10px system-ui, sans-serif';
+      ctx.fillText(String(dyn.players[i].numero ?? i + 1), x, yBicho + tam * 0.46 + 8);
+      if (dyn.me?.lugar === i && dyn.minhaBanana?.restantes === 0) {
+        ctx.fillStyle = '#9d8bb5';
+        ctx.font = '600 10px system-ui, sans-serif';
+        ctx.fillText(`acabou ${dyn.corrida?.arma?.artigo || 'a'} ${dyn.corrida?.arma?.nome || 'banana'}`,
+          x, yBicho - tam * 0.58);
+      }
     }
-    // Número embaixo.
-    ctx.fillStyle = '#cbbade';
-    ctx.font = `800 ${Math.min(12, colunaW * 0.34)}px system-ui, sans-serif`;
-    ctx.fillText(String(dyn.players[i].numero ?? i + 1), x, base + 16);
     ctx.globalAlpha = 1;
   }
-  // A lava vem por cima de tudo, senão os cipós apareceriam dentro dela.
-  if (lava) {
-    const brilho = ctx.createLinearGradient(0, nivelLava - 26, 0, altura);
-    brilho.addColorStop(0, '#ff6a1a');
-    brilho.addColorStop(0.25, '#e03a0c');
-    brilho.addColorStop(1, '#7c1407');
+
+  // Folhas caindo na selva, brasas subindo na lava: o cenário fica vivo mesmo
+  // quando ninguém se move, na janela entre as voltas.
+  const particulas = rngLocal((dyn.seed || 1) + 991);
+  for (let f = 0; f < 22; f++) {
+    const fx = pistaX + particulas() * pistaW;
+    const vel = 0.02 + particulas() * 0.05;
+    const base = particulas() * altura;
+    const fy = lava
+      ? ((base - tempo * vel) % altura + altura) % altura
+      : ((base + tempo * vel) % altura + altura) % altura;
+    if (lava && fy > yLava) continue;
+    ctx.fillStyle = lava ? `rgba(255,${120 + particulas() * 80 | 0},40,.5)` : 'rgba(126,196,122,.35)';
+    ctx.beginPath();
+    ctx.arc(fx, fy, lava ? 1.5 : 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // A lava por cima de tudo, senão os cipós apareceriam dentro dela.
+  if (lava && yLava < altura + 40) {
+    const brilho = ctx.createLinearGradient(0, yLava - 26, 0, altura);
+    brilho.addColorStop(0, '#ff8a2a');
+    brilho.addColorStop(0.22, '#e03a0c');
+    brilho.addColorStop(1, '#5e0f05');
     ctx.fillStyle = brilho;
     ctx.beginPath();
-    ctx.moveTo(0, nivelLava);
-    for (let x = 0; x <= largura; x += 24) {
-      ctx.lineTo(x, nivelLava + Math.sin(x / 70 + Date.now() / 420) * 7);
+    ctx.moveTo(pistaX, yLava);
+    for (let x = pistaX; x <= pistaX + pistaW; x += 20) {
+      ctx.lineTo(x, yLava + Math.sin(x / 70 + tempo / 420) * 7);
     }
-    ctx.lineTo(largura, altura);
-    ctx.lineTo(0, altura);
+    ctx.lineTo(pistaX + pistaW, altura);
+    ctx.lineTo(pistaX, altura);
     ctx.closePath();
     ctx.fill();
   }
+  ctx.restore();
+
+  // Lava fora do quadro: a câmera segue quem está na frente, então às vezes
+  // ela está abaixo da janela. Sem aviso, parece que a lava sumiu.
+  if (lava && yLava > altura - 6) {
+    ctx.fillStyle = 'rgba(224,58,12,.75)';
+    ctx.fillRect(pistaX, altura - 5, pistaW, 5);
+    ctx.textAlign = 'center';
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillStyle = '#ffb08a';
+    ctx.fillText('a lava vem logo abaixo', pistaX + pistaW / 2, altura - 15);
+  }
+
+  // Fita da parede inteira, à esquerda: quem saiu do quadro continua marcado.
+  ctx.fillStyle = '#ffffff10';
+  roundRect(ctx, faixaX - 9, topoTela, 18, janela, 9);
+  if (lava && lavaMundo >= 0) {
+    const yf = topoTela + janela * (1 - Math.max(0, lavaMundo) / mundoH);
+    ctx.fillStyle = '#e03a0cbb';
+    ctx.fillRect(faixaX - 9, yf, 18, topoTela + janela - yf);
+  }
+  for (let i = 0; i < count; i++) {
+    ctx.fillStyle = dyn.players[i].cor || CORES[i % CORES.length];
+    ctx.beginPath();
+    ctx.arc(faixaX, topoTela + janela * (1 - todos[i]), 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Janela da câmera sobre a fita.
+  ctx.strokeStyle = '#ffffff44';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(faixaX - 9, topoTela + janela * (1 - (cam + janela) / mundoH),
+    18, janela * (janela / mundoH));
+  ctx.textAlign = 'center';
+  ctx.font = '700 9px system-ui, sans-serif';
+  ctx.fillStyle = '#6f5c8a';
+  ctx.fillText('parede', faixaX, topoTela - 14);
 }
 
 // Gerador local, só para as estrelas do fundo não piscarem a cada quadro.
@@ -538,7 +746,7 @@ function rngLocal(seed) {
 
 export function mountDynamics({ perform, toast, refreshPanel }) {
   let frame = 0;
-  let offset = 0;
+  let offset = null;
   let escolha = GAME_IDS[0];
   let stageVersion;
   let legKey = '';
@@ -579,7 +787,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       const sim = getLeg(dyn);
       const pinta = () => {
         const progresso = legProgress(dyn, offset);
-        const tempo = Date.now() - (c.inicio - offset);
+        const tempo = Date.now() - (c.inicio - (offset || 0));
         if (dyn.corrida.rumo === 'horizontal') drawRace(ctx, dyn, sim, progresso, tempo);
         else drawClimb(ctx, dyn, sim, progresso, tempo);
         return progresso;
@@ -623,7 +831,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
     const banana = dyn.minhaBanana;
     if (banana) {
       caixa.className = 'dyn-me';
-      const restante = Math.max(0, banana.fim - (Date.now() + offset));
+      const restante = Math.max(0, banana.fim - (Date.now() + (offset || 0)));
       const chave = JSON.stringify([banana.restantes, banana.alvos.map(a => a.numero), banana.fim]);
       if (caixa.dataset.vez !== chave) {
         caixa.dataset.vez = chave;
@@ -882,7 +1090,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       stageVersion = undefined;
       return;
     }
-    if (dyn?.serverTime) offset = dyn.serverTime - Date.now();
+    if (dyn?.serverTime) offset = ajustaRelogio(offset, dyn.serverTime);
     const visivel = dyn && dyn.visivel !== false && ['lobby', 'running', 'done'].includes(dyn.phase);
     $('dyn-head').hidden = obs;
     $('dyn-empty').hidden = Boolean(visivel);

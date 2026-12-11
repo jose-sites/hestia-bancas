@@ -1,7 +1,7 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=referrals-1';
-import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=foto-1';
-import { mountDynamics } from './dynamics-ui.js?v=foto-1';
+import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=parede-1';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=parede-1';
+import { mountDynamics } from './dynamics-ui.js?v=parede-1';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -20,7 +20,7 @@ const canvas = $('disc');
 const context = canvas.getContext('2d');
 const TAU = 2 * Math.PI;
 let data;
-let offset = 0;
+let offset = null;
 let panelVersion;
 let panelCategory = 'rodada';
 let windowError;
@@ -109,7 +109,7 @@ async function call(path, action) {
 }
 
 function update(next) {
-  offset = next.serverTime - Date.now();
+  offset = ajustaRelogio(offset, next.serverTime);
   data = next;
   windowError = '';
   clearTimeout(revealTimer);
@@ -229,7 +229,7 @@ async function logout() {
 }
 
 function time(end) {
-  const seconds = Math.max(0, Math.ceil((end - Date.now() - offset) / 1000));
+  const seconds = Math.max(0, Math.ceil((end - Date.now() - (offset || 0)) / 1000));
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
@@ -359,7 +359,7 @@ function wheel(segments, spin) {
   }
   const hasTarget = Number.isInteger(spin.index) && spin.index >= 0 && spin.index < entries.length;
   const clock = Date.now();
-  const elapsed = clock - (spin.start - offset);
+  const elapsed = clock - (spin.start - (offset || 0));
   const playSpin = hasTarget && (elapsed < SPIN_MS || obs && elapsed < 12000);
   const starting = Number(canvas.dataset.angle) || .22;
   const startClock = playSpin ? clock : clock - SPIN_MS;

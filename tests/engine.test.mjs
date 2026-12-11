@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureEmailFromChat, command, confirmFromChat, demoState, emptyState, snapshot, SPIN_MS, spinAngle, spinProgress, wheelTarget } from '../docs/engine.js';
+import {
+  SPIN_MS, ajustaRelogio, captureEmailFromChat, command, confirmFromChat, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget,
+} from '../docs/engine.js';
 import { parseContactEmail } from '../docs/contact.js';
 
 const admin = { id: 'owner', name: 'Hestia', admin: true };
@@ -309,4 +311,25 @@ test('sortear outra pessoa limpa a confirmação da anterior', () => {
   const fim = depoisDoGiro + SPIN_MS + 10;
   act(state, 'spinPeople', admin, fim);
   assert.equal(state.round.confirmation, '', 'a confirmação anterior ficou guardada');
+});
+
+test('o relógio do servidor entra suavizado, senão a animação dá solavanco', () => {
+  // A primeira medição entra inteira: não há nada com que comparar.
+  assert.equal(ajustaRelogio(null, 10_000, 9_000), 1000);
+  // Latência variando de resposta para resposta: a correção entra devagar.
+  assert.equal(ajustaRelogio(1000, 10_000, 9_200), 975);
+  assert.equal(ajustaRelogio(1000, 10_000, 8_800), 1025);
+  // Mesmo um salto grande de rede move no máximo um passo por medição.
+  assert.equal(ajustaRelogio(1000, 10_000, 9_700), 975);
+  // Relógio do aparelho mudou de verdade: aí vale corrigir de uma vez.
+  assert.equal(ajustaRelogio(1000, 100_000, 9_000), 91_000);
+  // Resposta sem horário não derruba o que já estava medido.
+  assert.equal(ajustaRelogio(1000, undefined, 9_000), 1000);
+  assert.equal(ajustaRelogio(null, undefined, 9_000), 0);
+});
+
+test('a suavização converge para a medição quando ela para de variar', () => {
+  let offset = ajustaRelogio(null, 10_000, 9_000);
+  for (let i = 0; i < 100; i++) offset = ajustaRelogio(offset, 10_500, 9_000);
+  assert.equal(offset, 1500);
 });
