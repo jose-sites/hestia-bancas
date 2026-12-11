@@ -1,0 +1,50 @@
+# Sobe o Worker da Cloudflare sozinho a cada mudança no backend/ na main.
+# Serve para fazer deploy sem computador: basta aprovar o merge pelo celular.
+#
+# Antes de funcionar, falta um passo de uma vez só:
+#   1. Na Cloudflare, crie um token de API com o modelo "Edit Cloudflare Workers".
+#   2. No GitHub, em Settings > Secrets and variables > Actions > New repository
+#      secret, salve o token com o nome CLOUDFLARE_API_TOKEN.
+# Os dois passos funcionam pelo navegador do celular.
+#
+# As variáveis secretas do Worker (TWITCH_CLIENT_SECRET, SESSION_SECRET e as
+# outras) continuam guardadas na Cloudflare e não são tocadas aqui: o
+# keep_vars do wrangler.toml preserva o que já está lá.
+
+name: Deploy do Worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'docs/engine.js'
+      - 'docs/dynamics.js'
+      - 'docs/contact.js'
+      - 'docs/referrals.js'
+      - '.github/workflows/deploy-worker.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Os testes rodam antes do deploy: Worker quebrado não sobe.
+      - name: Rodar os testes
+        run: for arquivo in tests/*.mjs; do node "$arquivo" || exit 1; done
+
+      - name: Publicar na Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: backend

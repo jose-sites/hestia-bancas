@@ -261,7 +261,18 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
         t.apostasFeitas, t.minhaAposta])]);
     if (PISTAS.includes(dyn.game)) {
       const c = dyn.corrida;
-      if (!c) { palco.hidden = true; return; }
+      if (!c) {
+        // O site é publicado pelo GitHub Pages e o Worker por deploy à parte.
+        // Se o Worker ainda estiver na versão antiga, ele não manda as voltas,
+        // e a pista ficaria em branco sem explicação nenhuma.
+        stopAnimation();
+        palco.dataset.jogo = '';
+        palco.replaceChildren(create('p',
+          'A corrida por voltas precisa do Worker atualizado. Rode o deploy do backend '
+          + 'para a pista aparecer.', 'dyn-aviso'));
+        palco.hidden = false;
+        return;
+      }
       let tela = palco.querySelector('canvas');
       if (!tela || palco.dataset.jogo !== dyn.game) {
         stopAnimation();

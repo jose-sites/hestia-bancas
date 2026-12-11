@@ -192,3 +192,5 @@
   text-overflow: ellipsis; white-space: nowrap; border-width: 2px; }
 .dyn-alvos .button:disabled { opacity: .4; }
 .dyn-me-top strong { display: inline-flex; align-items: center; gap: .4rem; }
+
+.dyn-aviso { margin: 0; padding: 1.4rem; text-align: center; color: #ffd3a8; }
