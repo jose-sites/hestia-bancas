@@ -1,7 +1,7 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, META, PENALTI_MS, PISTAS, simulate, simulateLeg } from './dynamics.js?v=penaltis-1';
-import { ICONES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=penaltis-1';
+import { CORES, GAMES, GAME_IDS, META, PISTAS, simulateLeg } from './dynamics.js?v=pistas-1';
+import { ICONES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=pistas-1';
 
 const iconeDe = (game) => ICONES[game] || 'ficha';
 
@@ -29,16 +29,6 @@ function clock(ms) {
 
 // --------------------------------------------------- animações em canvas
 
-const simCache = new Map();
-function getSim(dyn) {
-  const chave = `${dyn.game}:${dyn.seed}:${dyn.players.length}:${dyn.config.podium}`;
-  if (!simCache.has(chave)) {
-    simCache.set(chave, simulate(dyn.game, dyn.seed, dyn.players.length, dyn.config));
-    if (simCache.size > 8) simCache.delete(simCache.keys().next().value);
-  }
-  return simCache.get(chave);
-}
-
 // A volta atual, recalculada igual no navegador a partir do que o servidor manda.
 const legCache = new Map();
 function getLeg(dyn) {
@@ -59,13 +49,6 @@ function legProgress(dyn, offset) {
   if (!c || c.fase !== 'correndo') return 1;
   const span = Math.max(1, c.fim - c.inicio);
   return Math.min(1, Math.max(0, (Date.now() + offset - c.inicio) / span));
-}
-
-// Quanto da simulação já passou, de 0 a 1, pelo relógio do servidor.
-function simProgress(dyn, offset) {
-  if (!dyn.startedAt || !dyn.revealAt || dyn.revealAt <= dyn.startedAt) return 1;
-  const agora = Date.now() + offset;
-  return Math.min(1, Math.max(0, (agora - dyn.startedAt) / (dyn.revealAt - dyn.startedAt)));
 }
 
 function trackValue(linha, progresso) {
@@ -290,226 +273,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       palco.hidden = false;
       return;
     }
-    if (dyn.game === 'futebol') {
-      let tela = palco.querySelector('canvas');
-      if (!tela || palco.dataset.jogo !== 'futebol') {
-        stopAnimation();
-        tela = create('canvas');
-        palco.replaceChildren(tela);
-        palco.dataset.jogo = 'futebol';
-      }
-      const ctx = tela.getContext('2d');
-      const sim = getSim(dyn);
-      if (!frame) {
-        const laco = () => {
-          const progresso = simProgress(dyn, offset);
-          drawPenalty(ctx, dyn, sim, progresso);
-          if (progresso < 1) frame = requestAnimationFrame(laco);
-          else frame = 0;
-        };
-        laco();
-      }
-      palco.hidden = false;
-      return;
-    }
-    stopAnimation();
-    if (dyn.game === 'mina') {
-      // Pênaltis e mina revelam por etapa, acompanhando o relógio.
-      const progresso = simProgress(dyn, offset);
-      const marca = Math.floor(progresso * 24);
-      if (chave + marca === stageVersion) { palco.hidden = false; return; }
-      stageVersion = chave + marca;
-      palco.replaceChildren(minesView(dyn, progresso));
-      palco.hidden = false;
-      return;
-    }
     palco.hidden = true;
-  }
-
-  // ------------------------------------------------- pênaltis e mina
-  // O pênalti é desenhado, não listado: gol, goleiro, bola e o nome de quem
-  // bate. Cada cobrança é uma cena de pouco mais de um segundo.
-  function drawPenalty(ctx, dyn, sim, progresso) {
-    const L = 1000;
-    const A = 520;
-    if (ctx.canvas.width !== L || ctx.canvas.height !== A) {
-      ctx.canvas.width = L;
-      ctx.canvas.height = A;
-    }
-    const intro = 2500;
-    const duracao = Math.max(1, (dyn.revealAt || 0) - (dyn.startedAt || 0));
-    const passado = progresso * duracao;
-
-    // Lista corrida de todas as cobranças, na ordem em que acontecem.
-    const cobrancas = [];
-    sim.rodadas.forEach((rodada, r) => {
-      for (const chute of rodada.chutes) cobrancas.push({ ...chute, rodada: r + 1, saiu: rodada.saiu });
-    });
-    const indice = Math.max(0, Math.min(cobrancas.length - 1,
-      Math.floor((passado - intro) / PENALTI_MS)));
-    const atual = cobrancas[indice];
-    const t = Math.max(0, Math.min(1, ((passado - intro) % PENALTI_MS) / PENALTI_MS));
-    const antesDeComecar = passado < intro;
-
-    // ---- campo
-    ctx.clearRect(0, 0, L, A);
-    const grama = ctx.createLinearGradient(0, 0, 0, A);
-    grama.addColorStop(0, '#15402c');
-    grama.addColorStop(1, '#0d2a1d');
-    ctx.fillStyle = grama;
-    ctx.fillRect(0, 0, L, A);
-    for (let faixa = 0; faixa < 6; faixa++) {
-      if (faixa % 2) continue;
-      ctx.fillStyle = '#ffffff06';
-      ctx.fillRect(0, 120 + faixa * 75, L, 75);
-    }
-
-    // ---- gol com rede
-    const gx = 150;
-    const gl = 700;
-    const gy = 56;
-    const ga = 290;
-    ctx.strokeStyle = '#ffffff22';
-    ctx.lineWidth = 1;
-    for (let i = 0; i <= 26; i++) {
-      ctx.beginPath();
-      ctx.moveTo(gx + (gl / 26) * i, gy);
-      ctx.lineTo(gx + (gl / 26) * i, gy + ga);
-      ctx.stroke();
-    }
-    for (let i = 0; i <= 10; i++) {
-      ctx.beginPath();
-      ctx.moveTo(gx, gy + (ga / 10) * i);
-      ctx.lineTo(gx + gl, gy + (ga / 10) * i);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = '#f3eaff';
-    ctx.lineWidth = 9;
-    ctx.beginPath();
-    ctx.moveTo(gx, gy + ga);
-    ctx.lineTo(gx, gy);
-    ctx.lineTo(gx + gl, gy);
-    ctx.lineTo(gx + gl, gy + ga);
-    ctx.stroke();
-    // marca do pênalti
-    ctx.fillStyle = '#ffffff44';
-    ctx.beginPath();
-    ctx.ellipse(L / 2, 452, 7, 3, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (antesDeComecar) {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#eafff2';
-      ctx.font = '800 34px system-ui, sans-serif';
-      ctx.fillText('DISPUTA DE PÊNALTIS', L / 2, 400);
-      ctx.fillStyle = '#9fd9b9';
-      ctx.font = '600 17px system-ui, sans-serif';
-      ctx.fillText('Quem perder para o goleiro está fora', L / 2, 434);
-      return;
-    }
-
-    // ---- para onde foi a bola e para onde o goleiro pulou
-    const alvoX = gx + gl * (atual.canto === 0 ? 0.16 : atual.canto === 1 ? 0.5 : 0.84);
-    const alvoY = gy + ga * (atual.altura ? 0.28 : 0.72);
-    const pulolX = gx + gl * (atual.pulo === 0 ? 0.18 : atual.pulo === 1 ? 0.5 : 0.82);
-    const foraY = gy - 34;
-
-    // ---- goleiro
-    const voo = Math.max(0, Math.min(1, (t - 0.16) / 0.3));
-    const gkX = gx + gl * 0.5 + (pulolX - (gx + gl * 0.5)) * voo;
-    const gkY = gy + ga * 0.56 + Math.sin(voo * Math.PI) * -24;
-    const inclina = ((pulolX - (gx + gl * 0.5)) / (gl / 2)) * voo * 0.5;
-    ctx.save();
-    ctx.translate(gkX, gkY);
-    ctx.rotate(inclina);
-    ctx.fillStyle = '#ffd166';
-    roundRect(ctx, -20, -20, 40, 56, 14);
-    ctx.fillStyle = '#f0b429';
-    roundRect(ctx, -15, 30, 12, 34, 5);
-    roundRect(ctx, 4, 30, 12, 34, 5);
-    const bracoX = 34 + voo * 26;
-    const bracoY = -30 - voo * 16;
-    ctx.strokeStyle = '#ffd166';
-    ctx.lineWidth = 12;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-16, -10);
-    ctx.lineTo(-bracoX, bracoY);
-    ctx.moveTo(16, -10);
-    ctx.lineTo(bracoX, bracoY);
-    ctx.stroke();
-    // Luvas: é o que faz ler como goleiro e não como boneco de braço aberto.
-    ctx.fillStyle = '#2f6fd0';
-    ctx.beginPath();
-    ctx.arc(-bracoX, bracoY, 9, 0, Math.PI * 2);
-    ctx.arc(bracoX, bracoY, 9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#f7e2c0';
-    ctx.beginPath();
-    ctx.arc(0, -33, 15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // ---- bola
-    const vooBola = Math.max(0, Math.min(1, (t - 0.14) / 0.36));
-    const destinoX = atual.fora ? alvoX + (atual.canto === 0 ? -70 : 70) : alvoX;
-    const destinoY = atual.fora ? foraY : alvoY;
-    const bx = L / 2 + (destinoX - L / 2) * vooBola;
-    const by = 424 + (destinoY - 424) * vooBola;
-    const tamanho = 40 - vooBola * 13;
-    if (vooBola > 0) {
-      ctx.globalAlpha = 0.18;
-      drawArt(ctx, 'bola', '', L / 2 + (bx - L / 2) * 0.7, 424 + (by - 424) * 0.7, tamanho * 0.8);
-      ctx.globalAlpha = 1;
-    }
-    drawArt(ctx, 'bola', '', bx, by, tamanho);
-
-    // ---- quem bate e o que aconteceu
-    const player = dyn.players[atual.i];
-    ctx.textAlign = 'center';
-    ctx.fillStyle = player?.cor || '#eafff2';
-    ctx.font = '800 26px system-ui, sans-serif';
-    ctx.fillText(`${player?.numero ?? ''}. ${player?.name ?? ''}`, L / 2, 478);
-    ctx.fillStyle = '#8fc3a6';
-    ctx.font = '700 15px system-ui, sans-serif';
-    const restam = dyn.players.length - cobrancas.slice(0, indice).filter(c => c.saiu.includes(c.i)).length;
-    ctx.fillText(`Rodada ${atual.rodada} · ${restam} na disputa`, L / 2, 504);
-
-    if (t > 0.54) {
-      const aparece = Math.min(1, (t - 0.54) / 0.14);
-      ctx.save();
-      ctx.globalAlpha = aparece;
-      ctx.textAlign = 'center';
-      ctx.font = `900 ${44 + aparece * 10}px system-ui, sans-serif`;
-      ctx.fillStyle = atual.gol ? '#9affc8' : '#ff9dc4';
-      ctx.fillText(atual.gol ? 'GOL!' : atual.defendeu ? 'DEFENDEU!' : 'PRA FORA!', L / 2, 392);
-      ctx.restore();
-    }
-  }
-
-  function minesView(dyn, progresso) {
-    const sim = getSim(dyn);
-    const caixa = create('div', undefined, 'dyn-bracket');
-    const quantas = Math.max(1, Math.ceil(progresso * sim.rodadas.length));
-    sim.rodadas.slice(0, quantas).forEach((rodada, r) => {
-      const fase = create('div', undefined, 'dyn-fase');
-      fase.append(create('h4', `RODADA ${r + 1} · ${rodada.escolhas.length} NA MINA`));
-      const grade = create('div', undefined, 'dyn-mina');
-      for (let casa = 0; casa < rodada.casas; casa++) {
-        const bomba = rodada.bombas.includes(casa);
-        const quem = rodada.escolhas.filter(e => e.casa === casa);
-        const pedra = create('div', undefined, 'dyn-pedra ' + (quem.length ? (bomba ? 'bomba' : 'ouro') : ''));
-        pedra.append(svgEl(quem.length ? (bomba ? 'bomba' : 'diamante') : 'pedra', undefined, 54));
-        pedra.append(create('small', quem.map(e => dyn.players[e.i]?.numero).join(' ') || ''));
-        grade.append(pedra);
-      }
-      fase.append(grade);
-      if (rodada.perdeu.length) {
-        fase.append(create('p', 'Saíram: ' + rodada.perdeu.map(i => dyn.players[i]?.name).join(', '), 'note muted'));
-      }
-      caixa.append(fase);
-    });
-    return caixa;
   }
 
   // ---------------------------------------------------------- sua vez

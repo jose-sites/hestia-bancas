@@ -77,26 +77,8 @@
   font: 800 .72rem/1 var(--copy); color: #180d26; }
 .dyn-row .nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dyn-row .val { font-variant-numeric: tabular-nums; color: var(--muted); }
-.dyn-chutes { display: flex; gap: .16rem; }
-.dyn-chutes i { width: 11px; height: 11px; border-radius: 50%; background: #4a3363; }
-.dyn-chutes i.gol { background: var(--mint); }
-.dyn-chutes i.fora { background: #7a4660; }
 .dyn-bracket { display: grid; gap: .8rem; }
 .dyn-fase h4 { margin: 0 0 .35rem; font-size: .8rem; letter-spacing: .1em; color: var(--purple); }
-.dyn-confronto { display: flex; align-items: center; gap: .5rem; padding: .4rem .66rem; border-radius: 10px;
-  border: 1px solid var(--line); background: #1b132799; font-size: .86rem; }
-.dyn-confronto .lado { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dyn-confronto .lado.passou { color: var(--mint); font-weight: 700; }
-.dyn-confronto .placar { font-variant-numeric: tabular-nums; font-weight: 800; color: var(--gold); }
-.dyn-mina { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: .35rem; }
-.dyn-pedra { display: grid; place-items: center; gap: .1rem; aspect-ratio: 1; border-radius: 12px;
-  border: 1px solid var(--line); background: #231634; font-size: 1.3rem; }
-.dyn-pedra.ouro { border-color: var(--gold); background: #3a2a12; }
-.dyn-pedra.bomba { border-color: #ff8fa3; background: #3d1626; }
-.dyn-pedra small { font-size: .72rem; font-weight: 700; color: #e4d6f5; }
-.dyn-pedra .dyn-art { width: 70%; }
-.dyn-pedra .dyn-art svg { width: 100%; height: auto; }
-
 /* --------------------------------------------------------- painel */
 .dyn-admin { display: grid; gap: .7rem; padding: 1rem; border-radius: 16px;
   border: 1px solid #6a4a91; background: #20152e; }

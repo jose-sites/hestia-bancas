@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   GAMES, GAME_IDS, META, armaDe, bananaFromChat, dynamicsCommand, dynamicsSnapshot,
-  ordemPorPosicao, PENALTI_MS, rng, settleDynamics, simulateClimb, simulateLeg, simulateMines,
-  simulatePenalties, simulateRace,
+  ordemPorPosicao, rng, settleDynamics, simulateClimb, simulateLeg, simulateRace,
 } from '../docs/dynamics.js';
 
 const admin = { id: 'hestia', name: 'Hestia', login: 'hestiafps_', admin: true };
@@ -32,31 +31,11 @@ test('mesma semente reproduz a mesma corrida nos dois lados', () => {
   assert.equal(gerador(), rng(7)());
 });
 
-test('todas as simulações classificam cada participante uma única vez', () => {
-  for (const [nome, fn] of [['corrida', simulateRace], ['escalada', simulateClimb],
-    ['penaltis', simulatePenalties], ['mina', simulateMines]]) {
-    for (const count of [3, 5, 8, 15, 20, 30]) {
-      const resultado = fn(count * 31 + 7, count, { podium: 3 });
-      assert.equal(resultado.ordem.length, count, `${nome} com ${count}`);
-      assert.equal(new Set(resultado.ordem).size, count, `${nome} repetiu alguém com ${count}`);
-      for (const i of resultado.ordem) assert.ok(i >= 0 && i < count, `${nome} índice inválido`);
-    }
-  }
-});
-
 test('corrida chega ao fim e o primeiro colocado alcança a linha', () => {
   const corrida = simulateRace(2024, 15);
   const vencedor = corrida.ordem[0];
   assert.equal(corrida.pista[vencedor].at(-1), corrida.meta);
   assert.equal(corrida.pista.length, 15);
-});
-
-test('mina elimina até sobrar exatamente o pódio', () => {
-  for (const count of [5, 12, 30]) {
-    const mina = simulateMines(count * 13, count, { podium: 3 });
-    const eliminados = new Set(mina.rodadas.flatMap(r => r.perdeu));
-    assert.equal(count - eliminados.size, 3, 'sobraram diferente de 3 com ' + count);
-  }
 });
 
 test('sorteio usa os aprovados da rodada e respeita o limite de vagas', () => {
@@ -97,21 +76,6 @@ test('público não vê dinâmica de tela, mas vê a mesa de cartas', () => {
   assert.equal(dynamicsSnapshot(state, admin).visivel, true);
 });
 
-test('simulação se encerra sozinha quando a animação acaba', () => {
-  const state = baseState(10);
-  const now = Date.now();
-  act(state, 'criar', { game: 'mina', lanes: 10, podium: 3 }, admin, now);
-  act(state, 'sortear', {}, admin, now);
-  act(state, 'comecar', {}, admin, now);
-  assert.equal(state.dynamics.phase, 'running');
-  settleDynamics(state, now + 1000);
-  assert.equal(state.dynamics.phase, 'running');
-  settleDynamics(state, now + 60000);
-  assert.equal(state.dynamics.phase, 'done');
-  assert.equal(state.dynamics.winners.length, 3);
-  assert.deepEqual(state.dynamics.winners.map(w => w.rank), [1, 2, 3]);
-});
-
 test('todas as dinâmicas do catálogo rodam de ponta a ponta', () => {
   for (const game of GAME_IDS) {
     const state = baseState(30);
@@ -119,7 +83,6 @@ test('todas as dinâmicas do catálogo rodam de ponta a ponta', () => {
     act(state, 'criar', { game, lanes: GAMES[game].defaultSeats }, admin, now);
     act(state, 'sortear', {}, admin, now);
     act(state, 'comecar', {}, admin, now);
-    // As pistas rodam por voltas; pênaltis e mina de uma vez só.
     for (let passo = 0; passo < 14 && state.dynamics.phase === 'running'; passo++) {
       settleDynamics(state, now + (passo + 1) * 25000);
     }
@@ -131,7 +94,7 @@ test('todas as dinâmicas do catálogo rodam de ponta a ponta', () => {
 
 test('nomes de teste podem ser digitados sem rodada aberta', () => {
   const state = { round: null, prizes: [], history: [], dynamics: null };
-  act(state, 'criar', { game: 'mina', podium: 3 });
+  act(state, 'criar', { game: 'escalada', podium: 3 });
   act(state, 'adicionar', { nomes: 'Ana\nBruno\nCarla\nDidi\n\n  Elis  ' });
   assert.deepEqual(state.dynamics.players.map(p => p.name), ['Ana', 'Bruno', 'Carla', 'Didi', 'Elis']);
   assert.ok(state.dynamics.players.every(p => p.teste === true));
@@ -411,49 +374,5 @@ test('as duas pistas sorteiam quinze pessoas por padrão', () => {
     act(state, 'criar', { game, lanes: GAMES[game].defaultSeats });
     act(state, 'sortear');
     assert.equal(state.dynamics.players.length, 15, game);
-  }
-});
-
-test('o pênalti elimina até sobrar o pódio e todo chute tem um desfecho', () => {
-  for (const count of [4, 8, 15, 30]) {
-    const sim = simulatePenalties(count * 97 + 5, count, { podium: 3 });
-    const saiu = sim.rodadas.flatMap(r => r.saiu);
-    assert.equal(count - saiu.length, 3, `sobraram diferente de 3 com ${count}`);
-    assert.equal(new Set(saiu).size, saiu.length, 'alguém foi eliminado duas vezes');
-    assert.equal(sim.ordem.length, count);
-    assert.equal(new Set(sim.ordem).size, count);
-    let total = 0;
-    for (const rodada of sim.rodadas) {
-      total += rodada.chutes.length;
-      for (const chute of rodada.chutes) {
-        assert.ok(chute.canto >= 0 && chute.canto <= 2, 'canto fora da faixa');
-        assert.ok(chute.pulo >= 0 && chute.pulo <= 2, 'pulo do goleiro fora da faixa');
-        assert.ok([0, 1].includes(chute.altura));
-        // Gol, defesa ou fora: nunca os três falsos nem dois verdadeiros.
-        assert.equal([chute.gol, chute.defendeu, chute.fora].filter(Boolean).length, 1,
-          'cobrança sem desfecho claro');
-      }
-      // Quem saiu na rodada tinha que ter perdido a cobrança dela.
-      for (const i of rodada.saiu) {
-        assert.equal(rodada.chutes.find(c => c.i === i).gol, false, 'eliminou quem fez gol');
-      }
-    }
-    assert.equal(sim.totalChutes, total);
-  }
-});
-
-test('o goleiro aperta a cada rodada, senão a disputa não acabaria', () => {
-  const sim = simulatePenalties(777, 24, { podium: 3 });
-  for (let r = 1; r < sim.rodadas.length; r++) {
-    assert.ok(sim.rodadas[r].defesa >= sim.rodadas[r - 1].defesa, 'o goleiro piorou');
-  }
-  assert.ok(sim.rodadas.length <= 12, 'disputa longa demais: ' + sim.rodadas.length);
-});
-
-test('a animação do pênalti cabe num tempo de live', () => {
-  for (const [count, limite] of [[8, 30], [15, 60], [30, 130]]) {
-    const sim = simulatePenalties(count * 11, count, { podium: 3 });
-    const segundos = (2500 + sim.totalChutes * PENALTI_MS) / 1000;
-    assert.ok(segundos <= limite, `${count} pessoas levariam ${segundos.toFixed(0)}s`);
   }
 });

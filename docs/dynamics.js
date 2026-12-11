@@ -72,16 +72,6 @@ export const GAMES = {
     resumo: 'Subida no cipó em voltas. Entre uma volta e outra, quem está subindo joga banana nos outros. Os primeiros no topo levam.',
     maxPlayers: 30, minPlayers: 2, defaultSeats: 15,
   },
-  futebol: {
-    nome: 'Disputa de Pênaltis', publico: false, decide: false,
-    resumo: 'Todo mundo bate um pênalti por rodada. Quem perde para o goleiro sai. Vai até sobrar o pódio.',
-    maxPlayers: 30, minPlayers: 2, defaultSeats: 30,
-  },
-  mina: {
-    nome: 'Mina de Ouro', publico: false, decide: false,
-    resumo: 'Cada rodada todo mundo escolhe uma pedra. Quem achar bomba sai. Os últimos de pé ganham.',
-    maxPlayers: 30, minPlayers: 3, defaultSeats: 30,
-  },
 };
 
 export const GAME_IDS = Object.keys(GAMES);
@@ -141,75 +131,6 @@ export function simulateClimb(seed, count, config = {}) {
   return { pista, eventos, ordem, meta, passos };
 }
 
-// Pênaltis por eliminação: todo mundo bate uma, quem perde sai, até sobrar
-// o pódio. O formato antigo era fase de grupos mais chaveamento, que dava uma
-// tabela cheia de número e nada para assistir. Assim cada cobrança é um
-// momento, e a tela tem gol, goleiro e bola.
-export const PENALTI_MS = 1150;
-
-export function simulatePenalties(seed, count, config = {}) {
-  const random = rng(seed);
-  const podium = Math.min(config.podium || 3, Math.max(1, count - 1));
-  // Pontaria de cada um, estável do começo ao fim.
-  const pontaria = Array.from({ length: count }, () => 0.62 + random() * 0.3);
-  let vivos = Array.from({ length: count }, (_, i) => i);
-  const rodadas = [];
-  const eliminados = [];
-  let defesa = 0.45; // o goleiro melhora a cada rodada, senão não acaba nunca
-  let guarda = 0;
-
-  while (vivos.length > podium && guarda++ < 40) {
-    const chutes = vivos.map(i => {
-      const canto = Math.floor(random() * 3);
-      const altura = random() < 0.45 ? 1 : 0;
-      const pulo = Math.floor(random() * 3);
-      const acertouLado = pulo === canto;
-      // Chute alto é mais difícil de defender, mesmo com o goleiro no canto.
-      const chanceDefesa = acertouLado ? defesa * (altura ? 0.55 : 1) : 0.02;
-      const errouFeio = random() > pontaria[i];
-      const defendeu = !errouFeio && random() < chanceDefesa;
-      return { i, canto, altura, pulo, gol: !errouFeio && !defendeu, defendeu, fora: errouFeio };
-    });
-    let perderam = chutes.filter(c => !c.gol).map(c => c.i);
-    // Nunca eliminar a ponto de ficar menos gente que o pódio.
-    if (vivos.length - perderam.length < podium) perderam = perderam.slice(0, vivos.length - podium);
-    rodadas.push({ chutes, saiu: perderam, defesa });
-    for (const i of perderam) {
-      vivos = vivos.filter(v => v !== i);
-      eliminados.unshift(i);
-    }
-    defesa = Math.min(0.82, defesa + 0.09);
-  }
-  const total = rodadas.reduce((soma, r) => soma + r.chutes.length, 0);
-  return { rodadas, pontaria, ordem: [...vivos, ...eliminados], totalChutes: total };
-}
-
-// Mina de ouro: cada rodada sai quem achar bomba, até sobrar o pódio.
-export function simulateMines(seed, count, config = {}) {
-  const random = rng(seed);
-  const podium = Math.min(config.podium || 3, Math.max(1, count - 1));
-  const vivos = Array.from({ length: count }, (_, i) => i);
-  const rodadas = [];
-  const eliminados = [];
-  let guarda = 0;
-  while (vivos.length > podium && guarda++ < 200) {
-    const casas = Math.max(4, Math.min(12, vivos.length + 2));
-    const alvo = Math.max(1, Math.min(vivos.length - podium, Math.ceil(vivos.length * 0.28)));
-    const bombas = new Set();
-    while (bombas.size < Math.min(alvo + 1, casas - 1)) bombas.add(Math.floor(random() * casas));
-    const escolhas = vivos.map(i => ({ i, casa: Math.floor(random() * casas) }));
-    const perdeu = escolhas.filter(e => bombas.has(e.casa)).slice(0, vivos.length - podium);
-    rodadas.push({ casas, bombas: [...bombas], escolhas, perdeu: perdeu.map(e => e.i) });
-    for (const e of perdeu) {
-      vivos.splice(vivos.indexOf(e.i), 1);
-      eliminados.unshift(e.i);
-    }
-    if (!perdeu.length && rodadas.length > 60) break;
-  }
-  return { rodadas, ordem: [...vivos, ...eliminados] };
-}
-
-
 // ------------------------------------------------- corrida e escalada por voltas
 // A corrida roda em voltas, com uma janela entre elas para os participantes
 // jogarem banana. Por isso ela não pode mais ser calculada de uma vez só no
@@ -264,6 +185,8 @@ export function ordemPorPosicao(seed, posicao) {
     .map(e => e.i);
 }
 
+// Por enquanto toda dinâmica é uma pista por voltas. Se um dia entrar uma que
+// não seja, esta lista deixa de ser igual a GAME_IDS e o resto continua valendo.
 export const PISTAS = ['corrida', 'escalada'];
 
 // O que cada pista joga. O cavalo leva lama, o macaco leva banana.
@@ -272,14 +195,6 @@ export const ARMAS = {
   escalada: { id: 'banana', nome: 'banana', artigo: 'a', plural: 'bananas', comando: '!banana' },
 };
 export const armaDe = (game) => ARMAS[game] || ARMAS.escalada;
-
-export function simulate(game, seed, count, config) {
-  if (game === 'corrida') return simulateRace(seed, count, config);
-  if (game === 'escalada') return simulateClimb(seed, count, config);
-  if (game === 'futebol') return simulatePenalties(seed, count, config);
-  if (game === 'mina') return simulateMines(seed, count, config);
-  return null;
-}
 
 // ---------------------------------------------------------------- sessão
 
@@ -350,15 +265,6 @@ export function settleDynamics(state, now = Date.now()) {
       break;
     }
     dyn.log = dyn.log.slice(0, 40);
-    return (dyn.marcaDeMudanca || 0) !== antes;
-  }
-  if (['futebol', 'mina'].includes(game)) {
-    if (dyn.revealAt && now >= dyn.revealAt && dyn.pendente) {
-      finishDynamic(dyn, dyn.pendente, now);
-      dyn.log.unshift({ at: now, text: 'Pódio definido na linha de chegada.' });
-      dyn.log = dyn.log.slice(0, 40);
-      dyn.marcaDeMudanca = now;
-    }
     return (dyn.marcaDeMudanca || 0) !== antes;
   }
   dyn.log = dyn.log.slice(0, 40);
@@ -514,7 +420,7 @@ export function dynamicsCommand(state, action, actor, now = Date.now()) {
     dyn.phase = 'running';
     dyn.startedAt = now;
     dyn.roundNo = 1;
-    if (PISTAS.includes(dyn.game)) {
+    {
       // Pista por voltas: só a primeira é calculada agora; as outras esperam
       // a janela de banana, que pode mudar o resultado.
       dyn.seed = randomSeed();
@@ -529,36 +435,24 @@ export function dynamicsCommand(state, action, actor, now = Date.now()) {
       };
       return;
     }
-    if (['futebol', 'mina'].includes(dyn.game)) {
-      dyn.seed = randomSeed();
-      const resultado = simulate(dyn.game, dyn.seed, dyn.players.length, dyn.config);
-      // Cada pênalti é uma cena; o tempo total sai da conta de cobranças.
-      dyn.revealAt = now + (dyn.game === 'futebol'
-        ? Math.min(150000, 2500 + (resultado.totalChutes || 10) * PENALTI_MS)
-        : 14000);
-      dyn.pendente = resultado.ordem;
-      return;
-    }
     return;
   }
 
   if (tipo === 'forcar') {
     require(dyn.phase === 'running', 'A dinâmica não está em andamento.');
-    if (PISTAS.includes(dyn.game) && dyn.corrida) {
+    if (dyn.corrida) {
       // Pula o que estiver rolando: corta a volta ou fecha a janela na hora.
       dyn.corrida.fim = now;
       settleDynamics(state, now);
-      return;
     }
-    dyn.revealAt = now;
     return;
   }
 
   if (tipo === 'encerrar') {
     require(dyn.phase === 'running', 'A dinâmica não está em andamento.');
-    const ordem = PISTAS.includes(dyn.game) && dyn.corrida
-        ? ordemPorPosicao(dyn.seed, dyn.corrida.posicao)
-        : dyn.pendente || dyn.players.map((_, i) => i);
+    const ordem = dyn.corrida
+      ? ordemPorPosicao(dyn.seed, dyn.corrida.posicao)
+      : dyn.players.map((_, i) => i);
     finishDynamic(dyn, ordem, now);
     return;
   }
@@ -609,12 +503,6 @@ export function dynamicsSnapshot(state, actor, now = Date.now(), chaveObs = '') 
     log: (dyn.log || []).slice(0, 12),
     me: meuIndice >= 0 ? { lugar: meuIndice, numero: dyn.players[meuIndice].numero } : null,
   };
-  // Simulações: só a semente viaja, o navegador reproduz a animação igual.
-  if (['corrida', 'escalada', 'futebol', 'mina'].includes(dyn.game)) {
-    view.seed = dyn.phase === 'running' || dyn.phase === 'done' ? dyn.seed : 0;
-    view.revealAt = dyn.revealAt || 0;
-    view.ordem = dyn.phase === 'done' ? dyn.ordem : undefined;
-  }
   if (PISTAS.includes(dyn.game) && dyn.corrida) {
     const c = dyn.corrida;
     view.corrida = {
@@ -642,7 +530,7 @@ export function dynamicsSnapshot(state, actor, now = Date.now(), chaveObs = '') 
     }
   }
   if (admin) {
-    view.admin = { pendente: dyn.pendente || null, chaveObs: dyn.chaveObs || '' };
+    view.admin = { chaveObs: dyn.chaveObs || '' };
   }
   return view;
 }
