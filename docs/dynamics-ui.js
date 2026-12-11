@@ -1,7 +1,7 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, META, PISTAS, simulateLeg } from './dynamics.js?v=quatro-pistas-1';
-import { ICONES, SPRITES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=quatro-pistas-1';
+import { CORES, GAMES, GAME_IDS, META, PISTAS, simulateLeg } from './dynamics.js?v=pista-3d-1';
+import { ICONES, SPRITES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=pista-3d-1';
 
 const iconeDe = (game) => ICONES[game] || 'ficha';
 
@@ -72,55 +72,217 @@ function roundRect(ctx, x, y, w, h, r) {
 
 function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
   const count = dyn.players.length;
-  const altura = Math.max(22, Math.min(34, 620 / count));
+  const altura = Math.max(22, Math.min(34, 560 / count));
   const largura = 1000;
-  const topo = 34;
-  const total = topo + count * altura + 14;
+  const ceu = 54;                       // arquibancada, ou o alto do espaço
+  const mapaH = 24;                     // fita com a pista inteira, no rodapé
+  const pistaH = count * altura;
+  const total = ceu + pistaH + 14 + mapaH;
   if (ctx.canvas.width !== largura || ctx.canvas.height !== total) {
     ctx.canvas.width = largura;
     ctx.canvas.height = total;
   }
   const pistaX = 150;
   const pistaW = largura - pistaX - 48;
+  const baseY = ceu + pistaH;
   const espaco = dyn.corrida?.cenario === 'espaco';
+
+  // A tela mostra só um pedaço da pista e corre atrás do pelotão. É isso que
+  // deixa os cavalos grandes: antes a corrida inteira era espremida na largura
+  // da tela, então quanto mais longe eles iam, menor ficava tudo.
+  const zoom = Math.max(1, dyn.corrida?.zoom ?? 2.8);
+  const mundoW = pistaW * zoom;
+  const posicao = i => trackValue(sim.pista[i], progresso) / META;
+  const todos = dyn.players.map((_, i) => posicao(i));
+  const lider = todos.length ? Math.max(...todos) : 0;
+  // Sobra um pedaço de pista depois do poste de chegada, senão quem cruza
+  // fica cortado pela metade na borda da tela.
+  const sobra = 64;
+  const cam = Math.max(0, Math.min(mundoW - pistaW + sobra, lider * mundoW - pistaW * 0.58));
+  const telaX = p => pistaX + p * mundoW - cam;
+
+  // Profundidade: a raia de cima é a mais longe, a de baixo é a mais perto.
+  // Quem está perto é maior e mais claro. É o que dá o volume sem precisar
+  // de 3D de verdade, que no canvas sairia caro e pesaria no celular.
+  const prof = i => (count > 1 ? i / (count - 1) : 0.6);
+  const tom = (a, b, t) => `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)},${Math.round(a[1] + (b[1] - a[1]) * t)},${Math.round(a[2] + (b[2] - a[2]) * t)})`;
+  const LONGE = espaco ? [11, 9, 28] : [22, 33, 25];
+  const PERTO = espaco ? [23, 19, 50] : [40, 64, 44];
+
   ctx.clearRect(0, 0, largura, total);
-  ctx.fillStyle = espaco ? '#070512' : '#130c20';
+  ctx.fillStyle = espaco ? '#070512' : '#140d21';
   ctx.fillRect(0, 0, largura, total);
+  ctx.textBaseline = 'middle';
+
+  const fixo = rngLocal(dyn.seed || 1);
   if (espaco) {
-    // Estrelas fixas, tiradas da própria semente, para não piscarem a cada quadro.
-    const estrela = rngLocal(dyn.seed || 1);
-    for (let e = 0; e < 90; e++) {
-      const ex = estrela() * largura;
-      const ey = estrela() * total;
-      const r = 0.6 + estrela() * 1.5;
-      ctx.fillStyle = `rgba(255,255,255,${0.2 + estrela() * 0.6})`;
-      ctx.beginPath();
-      ctx.arc(ex, ey, r, 0, Math.PI * 2);
-      ctx.fill();
+    // Estrelas em duas camadas que andam com a câmera em velocidades
+    // diferentes. É a parallax que faz o fundo parecer ter distância.
+    for (const [qtd, taxa, brilho] of [[70, 0.12, 0.45], [46, 0.34, 0.85]]) {
+      for (let e = 0; e < qtd; e++) {
+        const ex = ((fixo() * mundoW - cam * taxa) % (largura + 40) + largura + 40) % (largura + 40) - 20;
+        const ey = fixo() * total;
+        ctx.fillStyle = `rgba(255,255,255,${(0.18 + fixo() * 0.6) * brilho})`;
+        ctx.beginPath();
+        ctx.arc(ex, ey, 0.5 + fixo() * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else {
+    // Arquibancada: um bloco escuro com gente miúda, e o alambrado na frente.
+    ctx.fillStyle = '#231634';
+    ctx.fillRect(pistaX, 6, pistaW + 6, ceu - 16);
+    for (let g = 0; g < 420; g++) {
+      const gx = pistaX + fixo() * (pistaW + 6);
+      const gy = 10 + fixo() * (ceu - 24);
+      ctx.fillStyle = `rgba(${150 + fixo() * 90 | 0},${120 + fixo() * 90 | 0},${170 + fixo() * 80 | 0},${0.25 + fixo() * 0.4})`;
+      ctx.fillRect(gx, gy, 2.6, 2.6);
+    }
+    ctx.fillStyle = '#0f0a19';
+    ctx.fillRect(pistaX, ceu - 11, pistaW + 6, 5);
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pistaX, ceu, pistaW + 6, pistaH);
+  ctx.clip();
+
+  // Grama com as faixas do cortador. Elas andam com a câmera, e é o que dá a
+  // sensação de velocidade: sem nada passando, a pista parece parada.
+  for (let i = 0; i < count; i++) {
+    const t = prof(i);
+    ctx.fillStyle = tom(LONGE, PERTO, t);
+    ctx.fillRect(pistaX, ceu + i * altura, pistaW + 6, altura);
+  }
+  if (!espaco) {
+    const faixa = 150;
+    const inicio = Math.floor(cam / faixa) * faixa;
+    for (let w = inicio; w < cam + pistaW + faixa; w += faixa) {
+      if ((Math.round(w / faixa)) % 2) continue;
+      ctx.fillStyle = 'rgba(255,255,255,.035)';
+      ctx.fillRect(pistaX + w - cam, ceu, faixa, pistaH);
     }
   }
-  // Linha de chegada.
-  ctx.fillStyle = '#ffffff12';
-  for (let f = 0; f < 10; f++) {
-    ctx.fillRect(pistaX + pistaW + 6, topo + f * (count * altura / 10), 10, count * altura / 20);
+  // Separação das raias, bem fraca: pista de verdade não tem raia pintada,
+  // mas sem nenhuma linha ninguém acha o próprio cavalo.
+  for (let i = 1; i < count; i++) {
+    ctx.fillStyle = 'rgba(0,0,0,.22)';
+    ctx.fillRect(pistaX, ceu + i * altura, pistaW + 6, 1);
   }
-  ctx.textBaseline = 'middle';
-  drawArt(ctx, 'bandeira', '#f3eaff', pistaX + pistaW - 4, 18, 26);
-  ctx.font = '700 13px system-ui, sans-serif';
-  ctx.fillStyle = '#b9abc9';
-  ctx.textAlign = 'right';
-  ctx.fillText('CHEGADA', pistaX + pistaW - 20, 18);
+
+  // Alambrado de dentro e de fora, com os postes passando.
+  if (!espaco) {
+    for (const [y, alfa] of [[ceu + 1, 0.5], [baseY - 2, 0.75]]) {
+      ctx.fillStyle = `rgba(236,230,245,${alfa})`;
+      ctx.fillRect(pistaX, y, pistaW + 6, 2);
+    }
+    const passo = 110;
+    for (let w = Math.floor(cam / passo) * passo; w < cam + pistaW + passo; w += passo) {
+      const x = pistaX + w - cam;
+      ctx.fillStyle = 'rgba(236,230,245,.5)';
+      ctx.fillRect(x, baseY - 9, 2, 8);
+      ctx.fillStyle = 'rgba(236,230,245,.28)';
+      ctx.fillRect(x, ceu + 1, 1.5, 5);
+    }
+  }
+
+  // Marcos de distância, para dar noção de onde a corrida está.
+  for (const [p, texto] of [[0, 'LARGADA'], [0.25, '¼'], [0.5, 'METADE'], [0.75, '¾']]) {
+    const x = telaX(p);
+    if (x < pistaX - 60 || x > pistaX + pistaW + 20) continue;
+    ctx.fillStyle = 'rgba(255,255,255,.14)';
+    ctx.fillRect(x, ceu, 2, pistaH);
+    ctx.textAlign = 'left';
+    ctx.font = '700 10px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.3)';
+    ctx.fillText(texto, x + 5, ceu + 10);
+  }
+
+  // Chegada.
+  const xFim = telaX(1);
+  if (xFim < pistaX + pistaW + 40) {
+    for (let f = 0; f * 11 < pistaH; f++) {
+      ctx.fillStyle = f % 2 ? '#f3eaff' : '#1b1228';
+      ctx.fillRect(xFim - 13, ceu + f * 11, 13, 11);
+    }
+    // Depois do poste a pista escurece: fica claro onde a corrida acabou.
+    ctx.fillStyle = 'rgba(0,0,0,.3)';
+    ctx.fillRect(xFim, ceu, pistaW, pistaH);
+  }
+
+  // Mesma regra do pódio: na última volta quem cruzou antes vem na frente,
+  // senão todo mundo empata em META e a tela contradiz o resultado oficial.
+  const chegada = sim.chegada || [];
   const classificacao = dyn.players
-    .map((p, i) => ({ i, pos: trackValue(sim.pista[i], progresso) }))
-    .sort((a, b) => b.pos - a.pos);
+    .map((p, i) => ({ i, pos: todos[i], ch: chegada[i] >= 0 ? chegada[i] : Infinity }))
+    .sort((a, b) => a.ch - b.ch || b.pos - a.pos);
   const lugar = new Map(classificacao.map((e, k) => [e.i, k + 1]));
+  const atras = [];
+
+  // De cima para baixo: quem está mais perto é desenhado por último e passa
+  // na frente de quem está atrás, como num pelotão de verdade.
   for (let i = 0; i < count; i++) {
-    const y = topo + i * altura;
-    const centro = y + altura / 2;
-    const avanco = trackValue(sim.pista[i], progresso) / META;
-    ctx.fillStyle = espaco ? (i % 2 ? '#0d0a1e' : '#120d26') : (i % 2 ? '#1a1128' : '#1e1430');
-    ctx.fillRect(pistaX, y, pistaW + 6, altura - 2);
-    // Nome e número.
+    const t = prof(i);
+    const escala = 0.82 + t * 0.36;
+    const centro = ceu + i * altura + altura / 2;
+    const cor = dyn.players[i].cor || CORES[i % CORES.length];
+    // Quem cruzou segue um pouco além do poste, e quem venceu vai mais longe.
+    // Sem isso todo mundo para empilhado na mesma linha, o que fica estranho.
+    const passou = todos[i] >= 0.999;
+    const x = telaX(todos[i]) + (passou ? 10 + (count - (lugar.get(i) || count)) * 2.4 : 0);
+    if (x < pistaX - 10) { atras.push(i); continue; }
+
+    // Poeira levantada, só enquanto corre.
+    if (progresso < 1 && !espaco) {
+      for (let d = 0; d < 3; d++) {
+        const fase = (tempo / 70 + i * 2.1 + d * 1.7) % 6;
+        ctx.fillStyle = `rgba(214,198,178,${Math.max(0, 0.22 - fase * 0.04)})`;
+        ctx.beginPath();
+        ctx.arc(x - 16 - fase * 7, centro + altura * 0.3, 2 + fase * 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Sombra no chão: sem ela o bicho parece colado num papel de parede.
+    ctx.fillStyle = 'rgba(0,0,0,.33)';
+    ctx.beginPath();
+    ctx.ellipse(x, centro + altura * 0.36, altura * 0.46 * escala, altura * 0.13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    drawFigura(ctx, SPRITES[dyn.game] || 'cavalo', cor,
+      x, centro - altura * 0.08, altura * 1.95 * escala, tempo + i * 90, progresso >= 1,
+      altura * 1.5 * escala);
+
+    if (dyn.me?.lugar === i && dyn.minhaBanana?.restantes === 0) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#9d8bb5';
+      ctx.font = `600 ${Math.min(11, altura * 0.33)}px system-ui, sans-serif`;
+      ctx.fillText(`acabou ${dyn.corrida?.arma?.artigo || 'a'} ${dyn.corrida?.arma?.nome || 'banana'}`,
+        x, centro - altura * 0.62);
+    }
+  }
+
+  // Quem ficou para trás da câmera vira uma setinha na borda, com o número.
+  for (const i of atras) {
+    const centro = ceu + i * altura + altura / 2;
+    const cor = dyn.players[i].cor || CORES[i % CORES.length];
+    ctx.fillStyle = cor;
+    ctx.beginPath();
+    ctx.moveTo(pistaX + 3, centro);
+    ctx.lineTo(pistaX + 12, centro - 6);
+    ctx.lineTo(pistaX + 12, centro + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.font = '800 10px system-ui, sans-serif';
+    ctx.fillStyle = cor;
+    ctx.fillText(String(dyn.players[i].numero ?? i + 1), pistaX + 15, centro);
+  }
+  ctx.restore();
+
+  // Nome, número e colocação ficam fora da pista, parados, para dar de ler
+  // mesmo com a câmera andando.
+  for (let i = 0; i < count; i++) {
+    const centro = ceu + i * altura + altura / 2;
     ctx.textAlign = 'right';
     ctx.fillStyle = '#cbbade';
     ctx.font = `700 ${Math.min(14, altura - 10)}px system-ui, sans-serif`;
@@ -132,28 +294,44 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
     ctx.textAlign = 'center';
     ctx.font = '800 11px system-ui, sans-serif';
     ctx.fillText(String(dyn.players[i].numero ?? i + 1), pistaX - 15, centro);
-    // Rastro e cavalo.
-    const x = pistaX + 4 + avanco * (pistaW - 10);
-    const trilhaY = centro + Math.min(11, altura * 0.33);
-    ctx.fillStyle = (dyn.players[i].cor || CORES[i % CORES.length]) + '33';
-    roundRect(ctx, pistaX + 4, trilhaY - 2, Math.max(0, x - pistaX - 4), 5, 3);
-    drawFigura(ctx, SPRITES[dyn.game] || 'cavalo', dyn.players[i].cor || CORES[i % CORES.length],
-      x, centro - 1, altura * 1.75, tempo + i * 90, progresso >= 1, altura * 1.25);
-    // Só na pista da própria pessoa, e só quando a munição acaba: um aviso
-    // curto em cima do cavalo. Contador de quantas levou poluía demais a tela.
-    if (dyn.me?.lugar === i && dyn.minhaBanana?.restantes === 0) {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#9d8bb5';
-      ctx.font = `600 ${Math.min(11, altura * 0.33)}px system-ui, sans-serif`;
-      ctx.fillText(`acabou ${dyn.corrida?.arma?.artigo || 'a'} ${dyn.corrida?.arma?.nome || 'banana'}`,
-        x, centro - altura * 0.52);
-    }
-    // Colocação ao vivo.
     ctx.textAlign = 'left';
     ctx.fillStyle = lugar.get(i) <= dyn.config.podium ? '#ffd58b' : '#6f5c8a';
     ctx.font = '800 12px system-ui, sans-serif';
     ctx.fillText(String(lugar.get(i)) + 'º', pistaX + pistaW + 20, centro);
   }
+
+  // A chegada não fica mais parada no canto: ou a bandeira está em cima da
+  // linha de verdade, ou o canto diz quanto falta para ela aparecer.
+  if (xFim < pistaX + pistaW + 40) {
+    ctx.textAlign = 'right';
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.fillStyle = '#f3eaff';
+    ctx.fillText('CHEGADA', Math.min(xFim - 20, pistaX + pistaW - 24), 20);
+    drawArt(ctx, 'bandeira', '#f3eaff', Math.min(xFim - 4, pistaX + pistaW - 8), 20, 26);
+  } else {
+    ctx.textAlign = 'right';
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillStyle = '#b9abc9';
+    ctx.fillText(`faltam ${Math.max(1, Math.round((1 - lider) * 100))}% da pista`, pistaX + pistaW - 8, 20);
+  }
+
+  // Fita do rodapé: a pista inteira de uma vez, com todo mundo marcado e um
+  // retângulo mostrando que pedaço a câmera está olhando.
+  const mapaY = baseY + 14;
+  ctx.fillStyle = '#ffffff10';
+  roundRect(ctx, pistaX, mapaY, pistaW + 6, mapaH, 8);
+  ctx.fillStyle = '#ffffff18';
+  roundRect(ctx, pistaX + (cam / mundoW) * (pistaW + 6), mapaY, Math.max(10, (pistaW / mundoW) * (pistaW + 6)), mapaH, 8);
+  for (let i = 0; i < count; i++) {
+    ctx.fillStyle = dyn.players[i].cor || CORES[i % CORES.length];
+    ctx.beginPath();
+    ctx.arc(pistaX + 4 + todos[i] * (pistaW - 2), mapaY + mapaH / 2, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.textAlign = 'right';
+  ctx.font = '700 10px system-ui, sans-serif';
+  ctx.fillStyle = '#6f5c8a';
+  ctx.fillText('pista inteira', pistaX - 10, mapaY + mapaH / 2);
 }
 
 function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {

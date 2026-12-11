@@ -1,7 +1,7 @@
 import { API_URL } from './config.js';
 import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=referrals-1';
-import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=quatro-pistas-1';
-import { mountDynamics } from './dynamics-ui.js?v=quatro-pistas-1';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=pista-3d-1';
+import { mountDynamics } from './dynamics-ui.js?v=pista-3d-1';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
