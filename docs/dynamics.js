@@ -63,32 +63,32 @@ export const CORES = ['#bd91ff', '#88efdb', '#ff9dd5', '#ffd58b', '#a2b5ff', '#e
 
 export const GAMES = {
   corrida: {
-    nome: 'Corrida de Cavalos', emoji: '🐎', publico: false, decide: false,
+    nome: 'Corrida de Cavalos', publico: false, decide: false,
     resumo: 'Cada pessoa recebe um cavalo com número e cor. Corre uma vez e o pódio sai na linha de chegada.',
     maxPlayers: 30, minPlayers: 2, defaultSeats: 15,
   },
   blackjack: {
-    nome: 'Blackjack', emoji: '🃏', publico: true, decide: true,
+    nome: 'Blackjack', publico: true, decide: true,
     resumo: 'Mesa de 21 com baralho de verdade. Cada pessoa pede, para, dobra ou divide pelo celular. Ganha quem terminar com a maior banca.',
     maxPlayers: 30, minPlayers: 1, defaultSeats: 7,
   },
   bacara: {
-    nome: 'Bacará', emoji: '🎴', publico: true, decide: true,
+    nome: 'Bacará', publico: true, decide: true,
     resumo: 'Punto Banco com a tabela oficial da terceira carta. Cada pessoa aposta em Punto, Banco ou Empate pelo celular.',
     maxPlayers: 30, minPlayers: 1, defaultSeats: 14,
   },
   escalada: {
-    nome: 'Escalada do Macaco', emoji: '🐒', publico: false, decide: false,
+    nome: 'Escalada do Macaco', publico: false, decide: false,
     resumo: 'Subida no cipó com banana que impulsiona e galho que escorrega. Os primeiros no topo levam.',
     maxPlayers: 30, minPlayers: 2, defaultSeats: 15,
   },
   futebol: {
-    nome: 'Disputa de Pênaltis', emoji: '⚽', publico: false, decide: false,
+    nome: 'Disputa de Pênaltis', publico: false, decide: false,
     resumo: 'Todo mundo bate cinco pênaltis. Os melhores vão para o mata-mata até sobrar o pódio.',
     maxPlayers: 30, minPlayers: 2, defaultSeats: 30,
   },
   mina: {
-    nome: 'Mina de Ouro', emoji: '💎', publico: false, decide: false,
+    nome: 'Mina de Ouro', publico: false, decide: false,
     resumo: 'Cada rodada todo mundo escolhe uma pedra. Quem achar bomba sai. Os últimos de pé ganham.',
     maxPlayers: 30, minPlayers: 3, defaultSeats: 30,
   },
@@ -898,7 +898,7 @@ export function dynamicsSnapshot(state, actor, now = Date.now(), chaveObs = '') 
   const meuIndice = actor ? dyn.players.findIndex(p => p.id === actor.id) : -1;
   const view = {
     visivel: true, id: dyn.id, game: dyn.game, phase: dyn.phase, visibility: dyn.visibility,
-    nome: GAMES[dyn.game].nome, emoji: GAMES[dyn.game].emoji, resumo: GAMES[dyn.game].resumo,
+    nome: GAMES[dyn.game].nome, resumo: GAMES[dyn.game].resumo,
     config: { podium: dyn.config.podium, rounds: dyn.config.rounds, bet: dyn.config.bet,
       banca: dyn.config.banca, turnSeconds: dyn.config.turnSeconds, mesa: dyn.config.mesa,
       hitSoft17: dyn.config.hitSoft17, decks: dyn.config.decks, premios: dyn.config.premios || [] },

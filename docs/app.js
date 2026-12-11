@@ -1,7 +1,7 @@
 import { API_URL } from './config.js';
 import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=referrals-1';
-import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=dinamicas-1';
-import { mountDynamics } from './dynamics-ui.js?v=dinamicas-1';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=dinamicas-2';
+import { mountDynamics } from './dynamics-ui.js?v=dinamicas-2';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -561,7 +561,7 @@ function renderPanel() {
   const round = data?.round;
   const prizes = data?.prizes || [];
   const afterClaim = round?.phase === 'claim' && time(round.claimAt) === '00:00';
-  const key = JSON.stringify([round?.phase, round?.id, round?.roster, round?.pending, round?.rejected, round?.remaining, round?.waitingCount, afterClaim, prizes, data?.history, data?.settings, data?.chatStatus, data?.referralsPaused, data?.referralTotal, data?.referralRanking, data?.referralRecords]);
+  const key = JSON.stringify([round?.phase, round?.id, round?.roster, round?.pending, round?.rejected, round?.remaining, round?.waitingCount, afterClaim, prizes, data?.history, data?.settings, data?.chatStatus, data?.referralsPaused, data?.referralTotal, data?.referralRanking, data?.referralRecords, dynamics.adminKey(data)]);
   if (key === panelVersion) return;
   panelVersion = key;
   const roundBox = controlBox('Rodada');
@@ -769,11 +769,18 @@ function renderPanel() {
     }
     if (deliveries.length > 20) deliveryBox.append(older);
   } else deliveryBox.append(create('p', 'Nenhuma entrega pendente ou resultado salvo.', 'muted note'));
+  // Controle das dinâmicas: só existe aqui dentro, para a página pública não mostrá-lo.
+  const dynamicsBox = controlBox('Controle das dinâmicas');
+  const dynamicsParts = dynamics.adminParts(data);
+  if (dynamicsParts.length) dynamicsBox.append(...dynamicsParts);
+  else dynamicsBox.append(create('p', 'Entre com a conta hestiafps_ para montar dinâmicas.', 'muted note'));
+
   const categories = [
     ['rodada', 'Rodada', [roundBox]],
     ['participantes', `Participantes${round?.pendingCount ? ` (${round.pendingCount})` : ''}`, [participantBox]],
     ['indicacoes', 'Indicações', [referralsBox]],
     ['premios', 'Prêmios', [prizeBox]],
+    ['dinamicas', 'Dinâmicas', [dynamicsBox]],
     ['entregas', 'Entregas', [deliveryBox]],
     ['numeros', 'Números', [stats]],
     ['aparencia', 'Aparência', [settingsBox]],
@@ -831,7 +838,8 @@ function renderRoute() {
   updateTab();
 }
 
-const dynamics = mountDynamics({ perform, toast });
+const dynamics = mountDynamics({ perform, toast,
+  refreshPanel: () => { panelVersion = undefined; renderPanel(); } });
 
 function render() {
   renderRoute();

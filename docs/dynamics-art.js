@@ -1,0 +1,173 @@
+// Desenhos das dinâmicas em SVG. Nada de emoji: emoji muda de cara em cada
+// sistema, some em fonte velha e fica borrado quando o OBS redimensiona.
+// Aqui o traço é vetor, então fica nítido em qualquer tamanho e aceita a cor
+// de cada participante.
+
+// Cada peça devolve o conteúdo interno do SVG, já com a cor pedida.
+// viewBox padrão: 0 0 64 64, exceto onde indicado.
+
+const escuro = '#1b0f2b';
+
+export const PECAS = {
+  // Cavalo de corrida visto de lado, correndo para a direita, com jóquei.
+  cavalo: (cor) => `
+    <g stroke="${cor}" stroke-width="4.5" stroke-linecap="round" fill="none">
+      <path d="M22 36 L14 44 L10 53"/><path d="M27 37 L25 46 L20 54"/>
+      <path d="M40 36 L46 45 L52 51"/><path d="M44 35 L52 41 L58 44"/>
+    </g>
+    <g fill="${escuro}">
+      <circle cx="10" cy="54" r="2.4"/><circle cx="20" cy="55" r="2.4"/>
+      <circle cx="53" cy="52" r="2.4"/><circle cx="59" cy="45" r="2.4"/>
+    </g>
+    <path d="M18 24 C9 22 5 16 4 10 C10 14 13 20 20 21 Z" fill="${cor}"/>
+    <ellipse cx="31" cy="32" rx="16" ry="9" fill="${cor}"/>
+    <circle cx="20" cy="30" r="8.5" fill="${cor}"/>
+    <circle cx="41" cy="31" r="7.5" fill="${cor}"/>
+    <path d="M39 29 L49 12 L56 15 L46 32 Z" fill="${cor}"/>
+    <path d="M48 9 L62 13 L61 20 L46 17 Z" fill="${cor}"/>
+    <path d="M49 8 L51 2 L55 9 Z" fill="${cor}"/>
+    <path d="M44 13 C48 9 51 7 54 6 C50 10 48 15 47 20 Z" fill="${escuro}" opacity=".45"/>
+    <circle cx="57" cy="15" r="1.7" fill="${escuro}"/>
+    <path d="M60 19 L62 19" stroke="${escuro}" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M24 26 C24 19 28 16 32 16 C37 16 40 20 39 27 Z" fill="#f3eaff"/>
+    <circle cx="30" cy="13" r="5" fill="#f3eaff"/>
+    <path d="M26 10 L35 10" stroke="${escuro}" stroke-width="2" stroke-linecap="round"/>
+  `,
+  // Macaco de frente, subindo o cipó, braços para cima.
+  macaco: (cor) => `
+    <path d="M22 34 C14 30 11 20 14 14" fill="none" stroke="${cor}" stroke-width="5" stroke-linecap="round"/>
+    <path d="M42 34 C50 30 53 20 50 14" fill="none" stroke="${cor}" stroke-width="5" stroke-linecap="round"/>
+    <path d="M44 46 C56 46 58 36 52 32" fill="none" stroke="${cor}" stroke-width="4" stroke-linecap="round"/>
+    <ellipse cx="32" cy="42" rx="13" ry="14" fill="${cor}"/>
+    <ellipse cx="32" cy="46" rx="8" ry="9" fill="#ffffff" opacity=".82"/>
+    <circle cx="17" cy="21" r="6" fill="${cor}"/><circle cx="47" cy="21" r="6" fill="${cor}"/>
+    <circle cx="32" cy="22" r="13" fill="${cor}"/>
+    <ellipse cx="32" cy="27" rx="8" ry="6" fill="#ffffff" opacity=".82"/>
+    <circle cx="27" cy="19" r="2.3" fill="${escuro}"/><circle cx="37" cy="19" r="2.3" fill="${escuro}"/>
+    <circle cx="29.5" cy="26" r="1.1" fill="${escuro}"/><circle cx="34.5" cy="26" r="1.1" fill="${escuro}"/>
+    <path d="M28 30 Q32 33 36 30" fill="none" stroke="${escuro}" stroke-width="1.6" stroke-linecap="round"/>
+  `,
+  // Banana do impulso na escalada.
+  banana: () => `
+    <path d="M14 18 C14 38 28 50 48 48 C52 47 54 44 52 42 C34 44 22 34 20 16 Z" fill="#ffd94a"/>
+    <path d="M14 18 C14 36 26 47 44 46 C30 44 20 34 18 17 Z" fill="#ffe98a"/>
+    <path d="M13 14 L21 17 L19 21 L12 19 Z" fill="#7a5c22"/>
+  `,
+  // Bola de futebol.
+  bola: () => `
+    <circle cx="32" cy="32" r="26" fill="#ffffff" stroke="${escuro}" stroke-width="2"/>
+    <path d="M32 16 L44 25 L39 39 L25 39 L20 25 Z" fill="${escuro}"/>
+    <path d="M32 6 L32 16 M58 25 L44 25 M48 54 L39 39 M16 54 L25 39 M6 25 L20 25"
+      stroke="${escuro}" stroke-width="3" fill="none"/>
+  `,
+  // Gol com rede e goleiro, para a tela de pênaltis.
+  gol: (cor) => `
+    <g stroke="#cbbade" stroke-width="1" opacity=".5">
+      ${Array.from({ length: 9 }, (_, i) => `<path d="M${6 + i * 6.5} 14 L${6 + i * 6.5} 46"/>`).join('')}
+      ${Array.from({ length: 5 }, (_, i) => `<path d="M6 ${14 + i * 8} L58 ${14 + i * 8}"/>`).join('')}
+    </g>
+    <path d="M4 12 L60 12 L60 48 L4 48 Z" fill="none" stroke="#f3eaff" stroke-width="3"/>
+    <circle cx="32" cy="24" r="5" fill="${cor}"/>
+    <path d="M27 30 L37 30 L40 42 L24 42 Z" fill="${cor}"/>
+    <path d="M27 31 L17 26 M37 31 L47 26" stroke="${cor}" stroke-width="4" stroke-linecap="round"/>
+  `,
+  // Diamante da mina.
+  diamante: () => `
+    <path d="M16 10 L48 10 L60 26 L32 58 L4 26 Z" fill="#8fe8ff"/>
+    <path d="M16 10 L24 26 L32 58 L4 26 Z" fill="#5ec9ee"/>
+    <path d="M48 10 L40 26 L32 58 L60 26 Z" fill="#b9f2ff"/>
+    <path d="M16 10 L24 26 L40 26 L48 10 Z" fill="#d9f8ff"/>
+    <path d="M4 26 L60 26" stroke="#2b8fb5" stroke-width="1.5"/>
+  `,
+  // Bomba da mina.
+  bomba: () => `
+    <circle cx="30" cy="38" r="20" fill="#2a1b3d"/>
+    <circle cx="23" cy="31" r="6" fill="#ffffff" opacity=".22"/>
+    <path d="M38 22 L44 16" stroke="#8a6a3f" stroke-width="5" stroke-linecap="round"/>
+    <path d="M44 16 C50 10 54 14 50 8" fill="none" stroke="#c89a52" stroke-width="3" stroke-linecap="round"/>
+    <path d="M50 10 L54 2 L56 10 L62 8 L56 14 L60 18 L52 17 Z" fill="#ffb648"/>
+    <path d="M52 10 L55 5 L56 11 L59 10 L55 14 Z" fill="#fff0a8"/>
+  `,
+  // Pedra fechada da mina.
+  pedra: () => `
+    <path d="M14 22 L26 10 L44 12 L54 26 L48 48 L22 52 L10 38 Z" fill="#473159"/>
+    <path d="M26 10 L30 26 L22 52 L10 38 L14 22 Z" fill="#573d6d"/>
+    <path d="M44 12 L30 26 L48 48 L54 26 Z" fill="#3b2849"/>
+  `,
+  // Naipes das cartas.
+  espadas: () => `<path d="M32 4 C32 4 8 22 8 36 A12 12 0 0 0 28 44 L24 60 L40 60 L36 44 A12 12 0 0 0 56 36 C56 22 32 4 32 4 Z" fill="${escuro}"/>`,
+  copas: () => `<path d="M32 58 C32 58 4 38 4 22 A14 14 0 0 1 32 16 A14 14 0 0 1 60 22 C60 38 32 58 32 58 Z" fill="#c62252"/>`,
+  ouros: () => `<path d="M32 3 L55 32 L32 61 L9 32 Z" fill="#c62252"/>`,
+  paus: () => `
+    <circle cx="32" cy="18" r="12" fill="${escuro}"/><circle cx="16" cy="38" r="12" fill="${escuro}"/>
+    <circle cx="48" cy="38" r="12" fill="${escuro}"/>
+    <path d="M27 40 L24 60 L40 60 L37 40 Z" fill="${escuro}"/>`,
+  // Ficha de aposta, usada na mesa.
+  ficha: (cor) => `
+    <circle cx="32" cy="32" r="26" fill="${cor}"/>
+    <circle cx="32" cy="32" r="26" fill="none" stroke="${escuro}" stroke-width="3" stroke-dasharray="9 7"/>
+    <circle cx="32" cy="32" r="16" fill="none" stroke="${escuro}" stroke-width="3" opacity=".55"/>
+  `,
+  // Troféu do pódio.
+  trofeu: (cor) => `
+    <path d="M20 8 L44 8 L43 26 A11 11 0 0 1 21 26 Z" fill="${cor}"/>
+    <path d="M20 12 L12 12 A9 9 0 0 0 21 24" fill="none" stroke="${cor}" stroke-width="3.5"/>
+    <path d="M44 12 L52 12 A9 9 0 0 1 43 24" fill="none" stroke="${cor}" stroke-width="3.5"/>
+    <path d="M28 36 L36 36 L37 46 L27 46 Z" fill="${cor}"/>
+    <path d="M18 48 L46 48 L48 56 L16 56 Z" fill="${cor}"/>
+  `,
+  // Bandeira de chegada da corrida.
+  bandeira: () => `
+    <path d="M12 6 L12 58" stroke="#cbbade" stroke-width="4" stroke-linecap="round"/>
+    <path d="M16 8 L56 8 L56 34 L16 34 Z" fill="#f3eaff"/>
+    ${[0, 1, 2, 3].map(l => [0, 1, 2, 3, 4].map(c =>
+      (l + c) % 2 ? `<rect x="${16 + c * 8}" y="${8 + l * 6.5}" width="8" height="6.5" fill="${escuro}"/>` : '').join('')).join('')}
+  `,
+};
+
+// Ícone de cada dinâmica, para os selos e o cabeçalho.
+export const ICONES = {
+  corrida: 'cavalo', escalada: 'macaco', futebol: 'bola',
+  mina: 'diamante', blackjack: 'espadas', bacara: 'copas',
+};
+
+export function svgMarkup(peca, cor = '#bd91ff', tamanho = 64) {
+  const desenho = PECAS[peca];
+  if (!desenho) return '';
+  return `<svg viewBox="0 0 64 64" width="${tamanho}" height="${tamanho}" fill="none" ` +
+    `xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">${desenho(cor)}</svg>`;
+}
+
+// Elemento pronto para colocar na página.
+export function svgEl(peca, cor, tamanho = 24, classe = '') {
+  const span = document.createElement('span');
+  span.className = ('dyn-art ' + classe).trim();
+  span.setAttribute('aria-hidden', 'true');
+  span.innerHTML = svgMarkup(peca, cor, tamanho);
+  return span;
+}
+
+// Imagem para desenhar no canvas. Guarda em cache por peça e cor.
+const cacheImagens = new Map();
+export function svgImage(peca, cor = '#bd91ff') {
+  const chave = peca + ':' + cor;
+  if (cacheImagens.has(chave)) return cacheImagens.get(chave);
+  const imagem = new Image();
+  imagem.decoding = 'sync';
+  imagem.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgMarkup(peca, cor, 64));
+  cacheImagens.set(chave, imagem);
+  return imagem;
+}
+
+// Desenha a peça centrada no canvas, só depois que a imagem carregou.
+export function drawArt(ctx, peca, cor, x, y, tamanho) {
+  const imagem = svgImage(peca, cor);
+  if (!imagem.complete || !imagem.naturalWidth) return false;
+  ctx.drawImage(imagem, x - tamanho / 2, y - tamanho / 2, tamanho, tamanho);
+  return true;
+}
+
+// Aquece o cache antes da animação começar, para não piscar no primeiro quadro.
+export function preloadArt(pecas, cores = ['#bd91ff']) {
+  for (const peca of pecas) for (const cor of cores) svgImage(peca, cor);
+}

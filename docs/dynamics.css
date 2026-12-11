@@ -11,12 +11,20 @@
 .dyn-badge.live::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: .4rem;
   border-radius: 50%; background: var(--mint); box-shadow: 0 0 10px #9ceee2; vertical-align: 1px; }
 
+/* desenhos SVG no lugar de emoji */
+.dyn-art { display: inline-flex; align-items: center; justify-content: center; flex: none; line-height: 0; }
+.dyn-art svg { display: block; }
+.dyn-badge .dyn-art { margin-right: .38rem; vertical-align: -3px; }
+.dyn-fase h4 .dyn-art, .dyn-podium h3 .dyn-art { margin-right: .4rem; vertical-align: -3px; }
+.dyn-card-face { gap: 0; flex-direction: column; line-height: 1; }
+.dyn-card-face b { font-weight: 800; }
+.dyn-pedra .dyn-art { margin-bottom: -2px; }
+
 /* --------------------------------------------------------------- vazio */
 .dyn-empty { display: grid; place-items: center; text-align: center; gap: .6rem;
   min-height: 46vh; padding: clamp(1.6rem, 6vw, 4rem);
   border: 1px solid #5c3a7d; border-radius: 26px;
   background: radial-gradient(circle at 50% 0, #44205f, #1a1028 76%); }
-.dyn-empty .emoji { font-size: clamp(2.6rem, 9vw, 4.4rem); line-height: 1; }
 .dyn-empty h3 { font: 900 clamp(2rem, 6vw, 3.4rem)/.98 var(--display); margin: 0; letter-spacing: -.02em; }
 .dyn-empty p { margin: 0; color: #cfbddf; max-width: 46ch; }
 .dyn-catalog { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -176,3 +184,8 @@
 @media (prefers-reduced-motion: reduce) {
   .dyn-badge.live::before { box-shadow: none; }
 }
+
+.dyn-producao { margin: 0; padding: .6rem .85rem; border: 1px dashed var(--gold); border-radius: 12px;
+  background: #2a1f12; color: #ffe9bd; font-size: .88rem; }
+.dyn-producao code { background: #00000055; border-radius: 4px; padding: .05rem .3rem; font-size: .85em; }
+.obs .dyn-producao { display: none !important; }
