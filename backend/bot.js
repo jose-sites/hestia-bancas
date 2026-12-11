@@ -1,253 +1,581 @@
 // Comandos do bot do Discord.
 //
-// Tudo aqui responde na mesma requisição, sem IA e sem esperar rede, porque o
-// Discord corta a interação em três segundos. Os comandos que dependem da IA
-// entram depois, com resposta adiada.
+// Tudo responde na mesma requisição, sem IA e sem esperar rede demais, porque
+// o Discord corta a interação em três segundos.
 //
-// O que o bot sabe é o que o site sabe: quem está na rodada, o que está
-// valendo, quem ganhou, qual corrida está rolando. Nenhum bot genérico tem
-// isso, e é o que faz valer a pena ser um bot próprio.
+// Toda resposta sai em embed, não em texto solto: é o que faz o bot parecer
+// parte da marca em vez de um robô genérico cuspindo linha.
+//
+// O que o bot sabe é o que o site sabe — quem está na rodada, o que está
+// valendo, qual corrida está rolando, quem ganhou. É isso que nenhum bot de
+// prateleira tem.
 
 import { GAMES, PISTAS, armaDe } from '../docs/dynamics.js';
 import { COR } from './avisos.js';
 import {
-  TIPO, RESPOSTA, acharCargo, ehAdminDoServidor, garantirCargo, darCargo,
-  lerComando, mensagem, respostaJson,
+  TIPO, RESPOSTA, SO_PARA_VOCE, darCargo, ehAdminDoServidor, garantirCargo,
+  lerComando, respostaJson,
 } from './discord.js';
 
-// A lista que vai para o Discord. Ele troca tudo pelo que for mandado aqui,
-// então esta lista é a verdade sobre quais comandos existem.
+const OPCAO = { SUB: 1, TEXTO: 3, NUMERO: 4, PESSOA: 6, CANAL: 7 };
+
 export function listaDeComandos() {
   return [
+    // ----------------------------------------------------------- para todos
     { name: 'roleta', description: 'Como está a rodada agora e onde entrar', type: 1 },
     { name: 'premios', description: 'O que está valendo na segunda roleta', type: 1 },
     { name: 'corrida', description: 'A dinâmica que está rolando na sala', type: 1 },
     { name: 'ganhadores', description: 'Os últimos prêmios entregues', type: 1 },
-    { name: 'indicacoes', description: 'Quem mais trouxe gente para a live', type: 1 },
     { name: 'pistas', description: 'As dinâmicas que existem na sala', type: 1 },
-    { name: 'ajuda', description: 'Tudo que o bot sabe fazer', type: 1 },
     { name: 'proximo', description: 'Quando é o próximo sorteio', type: 1 },
+    { name: 'participantes', description: 'Quem já está na roleta desta rodada', type: 1 },
+    { name: 'ajuda', description: 'Tudo que o bot sabe fazer', type: 1 },
+    { name: 'live', description: 'A live está no ar? Link da Twitch', type: 1 },
+    { name: 'sorteador', description: 'Como o sorteio é feito, por dentro', type: 1 },
+    { name: 'top', description: 'Quem mais ganhou prêmio na live', type: 1 },
+    { name: 'entrar', description: 'Pede para entrar na roleta desta rodada', type: 1 },
+    { name: 'sair', description: 'Sai da roleta desta rodada', type: 1 },
     {
-      name: 'perfil', description: 'Quantas vezes alguém participou e ganhou', type: 1,
-      options: [{ name: 'pessoa', description: 'Deixe vazio para ver o seu', type: 6, required: false }],
+      name: 'perfil', description: 'Quantos prêmios alguém já levou', type: 1,
+      options: [{ name: 'pessoa', description: 'Deixe vazio para ver o seu', type: OPCAO.PESSOA, required: false }],
     },
-    { name: 'sorteio', description: 'Um sorteio rápido aqui no Discord, sem passar pelo site', type: 1,
-      options: [
-        { name: 'entre', description: 'Nomes separados por vírgula', type: 3, required: true },
-        { name: 'quantos', description: 'Quantos sortear (padrão 1)', type: 4, required: false },
-      ] },
-    { name: 'numero', description: 'Sorteia um número de 1 até o que você pedir', type: 1,
-      options: [{ name: 'ate', description: 'Número máximo', type: 4, required: true }] },
     {
-      name: 'cargo', description: 'Criar e dar cargos (só administração do servidor)', type: 1,
+      name: 'sorteio', description: 'Sorteio rápido aqui no Discord', type: 1,
+      options: [
+        { name: 'entre', description: 'Nomes separados por vírgula', type: OPCAO.TEXTO, required: true },
+        { name: 'quantos', description: 'Quantos sortear (padrão 1)', type: OPCAO.NUMERO, required: false },
+      ],
+    },
+    {
+      name: 'numero', description: 'Sorteia um número de 1 até o que você pedir', type: 1,
+      options: [{ name: 'ate', description: 'Número máximo', type: OPCAO.NUMERO, required: true }],
+    },
+    // ------------------------------------------------- administração da live
+    {
+      name: 'cargo', description: 'Criar e dar cargos', type: 1,
       options: [
         {
-          name: 'criar', description: 'Cria um cargo se ele ainda não existir', type: 1,
-          options: [{ name: 'nome', description: 'Nome do cargo', type: 3, required: true }],
+          name: 'criar', description: 'Cria um cargo se ainda não existir', type: OPCAO.SUB,
+          options: [{ name: 'nome', description: 'Nome do cargo', type: OPCAO.TEXTO, required: true }],
         },
         {
-          name: 'dar', description: 'Dá um cargo a alguém, criando se precisar', type: 1,
+          name: 'dar', description: 'Dá um cargo a alguém, criando se precisar', type: OPCAO.SUB,
           options: [
-            { name: 'pessoa', description: 'Quem recebe', type: 6, required: true },
-            { name: 'nome', description: 'Nome do cargo', type: 3, required: true },
+            { name: 'pessoa', description: 'Quem recebe', type: OPCAO.PESSOA, required: true },
+            { name: 'nome', description: 'Nome do cargo', type: OPCAO.TEXTO, required: true },
           ],
         },
       ],
     },
+    {
+      name: 'abrir', description: 'Abre uma rodada nova', type: 1,
+      options: [
+        { name: 'titulo', description: 'Ex: Sorteio das 18h', type: OPCAO.TEXTO, required: true },
+        { name: 'minutos', description: 'Quanto tempo de inscrição', type: OPCAO.NUMERO, required: false },
+      ],
+    },
+    { name: 'fechar', description: 'Fecha as inscrições da rodada', type: 1 },
+    { name: 'cancelar', description: 'Cancela a rodada aberta', type: 1 },
+    { name: 'pendentes', description: 'Prêmios esperando entrega', type: 1 },
+    {
+      name: 'agendar', description: 'Marca o próximo sorteio e avisa o servidor', type: 1,
+      options: [
+        { name: 'titulo', description: 'Ex: Sorteio das 18h', type: OPCAO.TEXTO, required: true },
+        { name: 'quando', description: 'Ex: 12/06 18:00', type: OPCAO.TEXTO, required: true },
+      ],
+    },
+    {
+      name: 'anunciar', description: 'Manda um aviso bonito no canal', type: 1,
+      options: [
+        { name: 'texto', description: 'O que escrever', type: OPCAO.TEXTO, required: true },
+        { name: 'titulo', description: 'Título do aviso', type: OPCAO.TEXTO, required: false },
+      ],
+    },
+    {
+      name: 'canal', description: 'Define aqui o canal dos avisos automáticos', type: 1,
+      options: [{ name: 'onde', description: 'Canal', type: OPCAO.CANAL, required: false }],
+    },
+    { name: 'obs', description: 'Link da tela do OBS', type: 1 },
   ];
 }
 
-const semAcento = (texto) => String(texto || '');
+// -------------------------------------------------------------- utilidades
 
-function linkDoSite(state) {
-  return state.siteUrl || 'https://hestiafps.fun/';
+const limpo = (texto) => String(texto || '').trim();
+const linkDoSite = (state) => state.siteUrl || 'https://hestiafps.fun/';
+
+const DATA_CURTA = {
+  day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+  timeZone: 'America/Sao_Paulo',
+};
+
+// Toda resposta passa por aqui. allowed_mentions vazio sempre: nenhum texto,
+// venha de onde vier, consegue fazer o bot marcar o servidor inteiro.
+export function cartao({ titulo, texto, cor = COR.roxo, campos, rodape, miniatura, publico = false }) {
+  return respostaJson({
+    type: RESPOSTA.MENSAGEM,
+    data: {
+      embeds: [{
+        title: titulo,
+        description: texto,
+        color: cor,
+        fields: campos?.length ? campos : undefined,
+        footer: rodape ? { text: rodape } : undefined,
+        thumbnail: miniatura ? { url: miniatura } : undefined,
+        timestamp: new Date().toISOString(),
+      }],
+      flags: publico ? 0 : SO_PARA_VOCE,
+      allowed_mentions: { parse: [] },
+    },
+  });
 }
 
-function textoDaRodada(state) {
+const aviso = (texto) => cartao({ titulo: '⚠️ Não deu', texto, cor: COR.lava });
+const feito = (titulo, texto) => cartao({ titulo: '✅ ' + titulo, texto, cor: COR.verde });
+
+const SO_DA_LIVE = new Set([
+  'cargo', 'abrir', 'fechar', 'cancelar', 'pendentes', 'agendar', 'anunciar', 'canal', 'obs',
+]);
+
+// Quem manda na live: tem que estar dentro do servidor configurado e ser
+// administração dele. O servidor é dela, então a lista de admin de lá é a
+// mesma confiança.
+function mandaNaLive(state, interacao) {
+  const guilda = state.discord?.guildId;
+  if (!guilda || interacao.guild_id !== guilda) return false;
+  return ehAdminDoServidor(interacao);
+}
+
+function sorteiaIndice(tamanho) {
+  const bytes = new Uint32Array(1);
+  const corte = 2 ** 32 - (2 ** 32 % tamanho);
+  do { crypto.getRandomValues(bytes); } while (bytes[0] >= corte);
+  return bytes[0] % tamanho;
+}
+
+// "12/06 18:00" ou só "18:00". Sem biblioteca de data: o formato é curto e o
+// horário é sempre o de Brasília, que é onde a live acontece.
+export function lerQuando(texto, agora = Date.now()) {
+  const bruto = limpo(texto);
+  const comData = bruto.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\s+(\d{1,2}):(\d{2})$/);
+  const soHora = bruto.match(/^(\d{1,2}):(\d{2})$/);
+  if (!comData && !soHora) return null;
+  // Hoje em Brasília, que é UTC menos três horas.
+  const hojeLa = new Date(agora - 3 * 3600000);
+  const dia = comData ? Number(comData[1]) : hojeLa.getUTCDate();
+  const mes = comData ? Number(comData[2]) : hojeLa.getUTCMonth() + 1;
+  const anoBruto = comData?.[3] ? Number(comData[3]) : hojeLa.getUTCFullYear();
+  const ano = anoBruto < 100 ? 2000 + anoBruto : anoBruto;
+  const hora = Number(comData ? comData[4] : soHora[1]);
+  const minuto = Number(comData ? comData[5] : soHora[2]);
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31 || hora > 23 || minuto > 59) return null;
+  const quando = Date.UTC(ano, mes - 1, dia, hora + 3, minuto);
+  if (!Number.isFinite(quando)) return null;
+  // Só a hora, e ela já passou hoje: é para amanhã.
+  if (soHora && quando <= agora) return quando + 86400000;
+  return quando;
+}
+
+// ------------------------------------------------------- cartões de leitura
+
+function cartaoRodada(state) {
   const r = state.round;
-  if (!r || r.phase === 'cancelled') return 'Não tem rodada aberta agora.';
+  if (!r || r.phase === 'cancelled') {
+    return cartao({
+      titulo: '😴 Nenhuma rodada aberta', publico: true,
+      texto: 'Manda **/proximo** para ver quando vem a próxima.',
+    });
+  }
   const quantos = (r.people || []).length;
+  const nome = limpo(r.title) || 'Sorteio';
   if (r.phase === 'open') {
     const faltam = Math.max(0, Math.round((r.endAt - Date.now()) / 60000));
-    return `**${semAcento(r.title)}** · inscrições abertas, ${quantos} ${quantos === 1 ? 'pessoa' : 'pessoas'}`
-      + (faltam ? ` · fecha em ~${faltam} min` : '')
-      + `\nEntra em ${linkDoSite(state)}`;
+    return cartao({
+      titulo: '🎟️ ' + nome, cor: COR.verde, publico: true,
+      texto: 'Inscrições **abertas**. Entra em ' + linkDoSite(state) + ' ou manda **/entrar**.',
+      campos: [
+        { name: 'Na roleta', value: String(quantos), inline: true },
+        { name: 'Fecha em', value: faltam ? `~${faltam} min` : 'já já', inline: true },
+      ],
+    });
   }
-  if (r.phase === 'closed') return `**${semAcento(r.title)}** · inscrições fechadas, ${quantos} na roleta. O sorteio vem já.`;
-  if (r.phase === 'peopleSpin') return 'A roleta está girando agora. Corre para o site!';
-  if (r.phase === 'claim') return 'Já temos alguém sorteado, esperando a confirmação.';
-  if (r.phase === 'prizeReady' || r.phase === 'prizeSpin') return 'Confirmado! Girando a roleta de prêmios.';
-  if (r.phase === 'done' || r.phase === 'finished') {
-    const res = r.result;
-    return res ? `Última rodada: **${semAcento(res.person?.name)}** levou **${semAcento(res.prize)}**.`
-      : 'A rodada terminou.';
+  const mapa = {
+    closed: ['🔒 Inscrições fechadas', `${quantos} na roleta de **${nome}**. O giro vem já.`, COR.roxo],
+    peopleSpin: ['🎡 A roleta está girando', 'Ninguém sabe ainda. Corre pro site!', COR.roxo],
+    claim: ['⏳ Temos alguém sorteado', 'Esperando a confirmação da pessoa.', COR.ouro],
+    prizeReady: ['🎁 Confirmado', 'Girando a roleta de prêmios agora.', COR.ouro],
+    prizeSpin: ['🎁 Girando os prêmios', 'Daqui a pouco sai.', COR.ouro],
+  };
+  if (mapa[r.phase]) {
+    const [titulo, texto, cor] = mapa[r.phase];
+    return cartao({ titulo, texto, cor, publico: true });
   }
-  return 'Não tem rodada aberta agora.';
+  const res = r.result;
+  return cartao({
+    titulo: '🏆 ' + nome + ' terminou', cor: COR.ouro, publico: true,
+    texto: res ? `**${limpo(res.person?.name)}** levou **${limpo(res.prize)}**.` : 'A rodada terminou.',
+  });
 }
 
-function textoDosPremios(state) {
+function cartaoPremios(state) {
   const lista = (state.prizes || []).filter(p => p.stock > 0);
-  if (!lista.length) return 'Nenhum prêmio em estoque no momento.';
+  if (!lista.length) {
+    return cartao({ titulo: '📦 Sem prêmios', texto: 'Nada em estoque no momento.', publico: true });
+  }
   const total = lista.reduce((soma, p) => soma + (p.weight || 1), 0);
-  return lista.map(p => {
-    const nome = p.mystery ? 'Prêmio misterioso' : semAcento(p.name);
-    const chance = Math.round(((p.weight || 1) / total) * 1000) / 10;
-    return `• **${nome}** — ${p.stock} em estoque · ${chance}% de chance`;
-  }).join('\n');
+  return cartao({
+    titulo: '🎁 O que está valendo', cor: COR.rosa, publico: true,
+    campos: lista.slice(0, 20).map(p => ({
+      name: p.mystery ? '✨ Prêmio misterioso' : limpo(p.name),
+      value: `${p.stock} em estoque · ${Math.round(((p.weight || 1) / total) * 1000) / 10}% de chance`,
+      inline: true,
+    })),
+    rodape: 'A chance muda conforme o estoque acaba',
+  });
 }
 
-function textoDaCorrida(state) {
+function cartaoCorrida(state) {
   const d = state.dynamics;
   if (!d || d.phase !== 'running' || !PISTAS.includes(d.game)) {
-    return 'Nenhuma dinâmica rolando agora. As pistas ficam em ' + linkDoSite(state);
+    return cartao({
+      titulo: '🏁 Nenhuma dinâmica rolando', publico: true,
+      texto: 'Manda **/pistas** para ver as que existem.',
+    });
   }
   const jogo = GAMES[d.game];
   const c = d.corrida || {};
-  const quantos = (d.players || []).length;
-  const fase = c.fase === 'janela'
-    ? `janela de ${armaDe(d.game).nome} aberta — quem está na pista joga agora`
-    : 'correndo';
-  return `**${jogo.nome}** · ${quantos} na pista · volta ${c.volta || 1}/${c.voltas || d.config?.voltas || 3} · ${fase}`
-    + `\n${jogo.resumo}`;
+  return cartao({
+    titulo: '🏁 ' + jogo.nome, texto: jogo.resumo, publico: true,
+    cor: d.game === 'lava' ? COR.lava : COR.rosa,
+    campos: [
+      { name: 'Na pista', value: String((d.players || []).length), inline: true },
+      { name: 'Volta', value: `${c.volta || 1}/${c.voltas || d.config?.voltas || 3}`, inline: true },
+      { name: 'Agora', value: c.fase === 'janela' ? 'janela de ' + armaDe(d.game).nome : 'correndo', inline: true },
+    ],
+  });
 }
 
-function textoDosGanhadores(state) {
+function cartaoGanhadores(state) {
   const lista = (state.history || [])
     .filter(h => h.published === true && !h.cancelled && h.revealAt <= Date.now())
-    .slice(0, 8);
-  if (!lista.length) return 'Nenhum resultado publicado ainda.';
-  return lista.map(h => `• **${semAcento(h.person?.name)}** — ${semAcento(h.prize)}`).join('\n');
+    .slice(0, 10);
+  if (!lista.length) {
+    return cartao({ titulo: '🏆 Ganhadores', texto: 'Nenhum resultado publicado ainda.', publico: true });
+  }
+  return cartao({
+    titulo: '🏆 Últimos ganhadores', cor: COR.ouro, publico: true,
+    texto: lista.map(h => `• **${limpo(h.person?.name)}** — ${limpo(h.prize)}`).join('\n'),
+  });
 }
 
-function textoDasPistas() {
-  return PISTAS.map(id => {
-    const j = GAMES[id];
-    return `• **${j.nome}** — joga ${armaDe(id).nome}\n  ${j.resumo}`;
-  }).join('\n');
+function cartaoPistas() {
+  return cartao({
+    titulo: '🕹️ As pistas da sala', cor: COR.rosa, publico: true,
+    campos: PISTAS.map(id => ({
+      name: GAMES[id].nome + ' · joga ' + armaDe(id).nome,
+      value: GAMES[id].resumo,
+    })),
+  });
 }
 
-function textoDaAjuda() {
-  return listaDeComandos().map(c => `• **/${c.name}** — ${c.description}`).join('\n');
-}
-
-function textoDoProximo(state) {
-  const r = state.round;
-  if (r?.phase === 'open') return 'Tem sorteio aberto **agora**: ' + linkDoSite(state);
-  const agendado = state.agendado;
-  if (agendado?.quando && agendado.quando > Date.now()) {
-    const data = new Date(agendado.quando).toLocaleString('pt-BR', {
-      day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
-      timeZone: 'America/Sao_Paulo',
+function cartaoAjuda(state, interacao) {
+  const lista = listaDeComandos();
+  const campos = [{
+    name: 'Para todo mundo',
+    value: lista.filter(c => !SO_DA_LIVE.has(c.name))
+      .map(c => `**/${c.name}** — ${c.description}`).join('\n'),
+  }];
+  if (mandaNaLive(state, interacao)) {
+    campos.push({
+      name: 'Só para a administração',
+      value: lista.filter(c => SO_DA_LIVE.has(c.name))
+        .map(c => `**/${c.name}** — ${c.description}`).join('\n'),
     });
-    return `Próximo: **${semAcento(agendado.titulo) || 'sorteio'}** em **${data}**.`;
   }
-  return 'Nenhum sorteio marcado ainda. Fica de olho na live.';
+  return cartao({ titulo: '📖 O que eu sei fazer', campos });
 }
 
-// Perfil: conta o que o site já sabe. Sem IA, sem banco novo.
-function textoDoPerfil(state, nome) {
-  const historico = state.history || [];
-  const vitorias = historico.filter(h => !h.cancelled &&
-    String(h.person?.name || '').toLowerCase() === String(nome || '').toLowerCase());
-  if (!nome) return 'Não consegui ver quem é você.';
-  if (!vitorias.length) return `**${semAcento(nome)}** ainda não ganhou nada por aqui. Tem que entrar na roleta!`;
-  const lista = vitorias.slice(0, 5).map(h => `• ${semAcento(h.prize)}`).join('\n');
-  return `**${semAcento(nome)}** já levou ${vitorias.length} ${vitorias.length === 1 ? 'prêmio' : 'prêmios'}:\n${lista}`;
-}
-
-// Sorteio rápido, sem passar pelo site. Usa o sorteador do navegador, que é
-// o mesmo criptográfico usado na roleta.
-function sorteioRapido(entrada, quantos) {
-  const nomes = String(entrada || '').split(',').map(n => n.trim()).filter(Boolean);
-  if (nomes.length < 2) return 'Preciso de pelo menos dois nomes, separados por vírgula.';
-  const quantidade = Math.max(1, Math.min(nomes.length, Number(quantos) || 1));
-  const resto = [...nomes];
-  const sorteados = [];
-  while (sorteados.length < quantidade) {
-    const bytes = new Uint32Array(1);
-    crypto.getRandomValues(bytes);
-    sorteados.push(resto.splice(bytes[0] % resto.length, 1)[0]);
+function cartaoProximo(state) {
+  if (state.round?.phase === 'open') {
+    return cartao({
+      titulo: '🎟️ Tem sorteio agora', cor: COR.verde, publico: true,
+      texto: 'Entra em ' + linkDoSite(state) + ' ou manda **/entrar**.',
+    });
   }
-  return `🎲 De ${nomes.length}: **${sorteados.join('**, **')}**`;
+  const a = state.agendado;
+  if (a?.quando && a.quando > Date.now()) {
+    return cartao({
+      titulo: '📅 ' + (limpo(a.titulo) || 'Próximo sorteio'), cor: COR.verde, publico: true,
+      texto: `Marcado para **${new Date(a.quando).toLocaleString('pt-BR', DATA_CURTA)}**`,
+    });
+  }
+  return cartao({ titulo: '📅 Nada marcado', texto: 'Fica de olho na live.', publico: true });
 }
 
-function numeroSorteado(ate) {
-  const teto = Math.max(1, Math.min(1000000, Number(ate) || 1));
-  const bytes = new Uint32Array(1);
-  crypto.getRandomValues(bytes);
-  return `🎲 De 1 a ${teto}: **${(bytes[0] % teto) + 1}**`;
+function cartaoParticipantes(state) {
+  const r = state.round;
+  const gente = (r?.people || []).filter(p => !(r.skipped || []).includes(p.id));
+  if (!gente.length) {
+    return cartao({ titulo: '👥 Roleta vazia', texto: 'Ninguém aprovado ainda.', publico: true });
+  }
+  return cartao({
+    titulo: `👥 ${gente.length} na roleta`, cor: COR.verde, publico: true,
+    texto: gente.slice(0, 40).map(p => limpo(p.name)).join(' · '),
+    rodape: gente.length > 40 ? `e mais ${gente.length - 40}` : undefined,
+  });
 }
 
-// Cargos. Só a administração do servidor mexe nisto: dar cargo é poder, e o
-// comando fica visível para todo mundo na lista do Discord.
+function cartaoPerfil(state, nome) {
+  if (!nome) return aviso('Não consegui ver de quem é o perfil.');
+  const alvo = String(nome).toLowerCase();
+  const vitorias = (state.history || []).filter(h => !h.cancelled &&
+    String(h.person?.name || '').toLowerCase() === alvo);
+  if (!vitorias.length) {
+    return cartao({
+      titulo: '👤 ' + limpo(nome), publico: true,
+      texto: 'Ainda não levou nada por aqui. Manda **/entrar** na próxima!',
+    });
+  }
+  return cartao({
+    titulo: '👤 ' + limpo(nome), cor: COR.ouro, publico: true,
+    texto: `Já levou **${vitorias.length}** ${vitorias.length === 1 ? 'prêmio' : 'prêmios'}`,
+    campos: vitorias.slice(0, 6).map(h => ({ name: limpo(h.prize), value: '​', inline: true })),
+  });
+}
+
+function cartaoTop(state) {
+  const conta = new Map();
+  for (const h of state.history || []) {
+    if (h.cancelled) continue;
+    const nome = limpo(h.person?.name);
+    if (nome) conta.set(nome, (conta.get(nome) || 0) + 1);
+  }
+  const ordem = [...conta.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  if (!ordem.length) return cartao({ titulo: '🥇 Top', texto: 'Ninguém ganhou nada ainda.', publico: true });
+  const medalha = ['🥇', '🥈', '🥉'];
+  return cartao({
+    titulo: '🥇 Quem mais levou prêmio', cor: COR.ouro, publico: true,
+    texto: ordem.map(([nome, n], i) => `${medalha[i] || `${i + 1}.`} **${nome}** — ${n}`).join('\n'),
+  });
+}
+
+function cartaoLive(state) {
+  return cartao({
+    titulo: '📺 Hestia na Twitch', publico: true,
+    texto: 'https://twitch.tv/hestiafps_\nO sorteio fica em ' + linkDoSite(state),
+  });
+}
+
+// Transparência: quem desconfia de sorteio merece poder conferir como é.
+function cartaoSorteador() {
+  return cartao({
+    titulo: '🔍 Como o sorteio é feito', publico: true,
+    campos: [
+      {
+        name: 'Quem sorteia',
+        value: 'O servidor, não o navegador de ninguém, com o sorteador criptográfico do sistema.',
+      },
+      {
+        name: 'Quando o resultado existe',
+        value: 'No instante em que a roleta começa a girar. Ele fica guardado e só é enviado quando a roda para — ninguém vê antes, nem abrindo a aba de rede do navegador.',
+      },
+      {
+        name: 'As corridas',
+        value: 'Rodam de uma semente única. O servidor e o seu navegador refazem a mesma corrida a partir dela, então o que aparece na tela é exatamente o resultado que vale.',
+      },
+    ],
+  });
+}
+
+// ---------------------------------------------------------- ações da rodada
+
+function entrarNaRodada(state, usuario) {
+  const r = state.round;
+  if (r?.phase !== 'open') return aviso('As inscrições não estão abertas agora.');
+  const id = 'discord:' + usuario.id;
+  const nome = limpo(usuario.global_name || usuario.username) || 'Alguém';
+  const jaEsta = [...(r.people || []), ...(r.waiting || []), ...(r.pending || [])].some(p => p.id === id);
+  if (jaEsta) {
+    return cartao({ titulo: '👍 Você já está', texto: 'Sua inscrição já foi feita nesta rodada.', cor: COR.verde });
+  }
+  if ((r.rejected || []).some(p => p.id === id)) return aviso('Sua inscrição foi recusada nesta rodada.');
+  r.pending ||= [];
+  if (r.pending.length >= 1800) return aviso('A lista de análise está cheia.');
+  r.pending.push({ id, name: nome, avatar: '' });
+  return cartao({
+    titulo: '📝 Inscrição enviada', cor: COR.verde,
+    texto: 'A Hestia analisa antes do sorteio. Acompanha em ' + linkDoSite(state),
+  });
+}
+
+function sairDaRodada(state, usuario) {
+  const r = state.round;
+  if (r?.phase !== 'open') return aviso('Só dá para sair enquanto as inscrições estão abertas.');
+  const id = 'discord:' + usuario.id;
+  const antes = (r.people || []).length + (r.pending || []).length + (r.waiting || []).length;
+  r.people = (r.people || []).filter(p => p.id !== id);
+  r.pending = (r.pending || []).filter(p => p.id !== id);
+  r.waiting = (r.waiting || []).filter(p => p.id !== id);
+  if (antes === r.people.length + r.pending.length + r.waiting.length) {
+    return aviso('Você não estava nesta rodada.');
+  }
+  return feito('Fora da roleta', 'Você saiu desta rodada.');
+}
+
+// ------------------------------------------------------------------ cargos
+
 async function comandoDeCargo(state, interacao, opcoes) {
-  if (!ehAdminDoServidor(interacao)) {
-    return mensagem('Esse comando é só para a administração do servidor.');
-  }
-  const guilda = interacao.guild_id;
-  if (!guilda) return mensagem('Esse comando só funciona dentro do servidor.');
   const token = state.discord?.token;
-  if (!token) return mensagem('O bot ainda não foi configurado no painel da live.');
-
+  if (!token) return aviso('O bot ainda não foi configurado no painel da live.');
   const sub = interacao.data?.options?.[0];
   const valores = {};
   for (const o of sub?.options || []) valores[o.name] = o.value;
-  const nome = String(valores.nome || '').trim().slice(0, 100);
-  if (!nome) return mensagem('Diz o nome do cargo.');
+  const nome = limpo(valores.nome).slice(0, 100);
+  if (!nome) return aviso('Diz o nome do cargo.');
 
+  const garantido = await garantirCargo(interacao.guild_id, nome, { token, buscar: opcoes?.fetch });
+  if (!garantido.ok) return aviso('Não consegui preparar o cargo: ' + garantido.erro);
   if (sub?.name === 'criar') {
-    const r = await garantirCargo(guilda, nome, { token, buscar: opcoes?.fetch });
-    if (!r.ok) return mensagem('Não consegui criar o cargo: ' + r.erro);
-    return mensagem(r.criado ? `Cargo **${nome}** criado.` : `O cargo **${nome}** já existia, aproveitei ele.`);
+    return feito(garantido.criado ? 'Cargo criado' : 'Cargo já existia',
+      `**${nome}** está pronto para usar.`);
   }
   if (sub?.name === 'dar') {
     const pessoa = String(valores.pessoa || '');
-    if (!pessoa) return mensagem('Diz quem recebe o cargo.');
-    const r = await garantirCargo(guilda, nome, { token, buscar: opcoes?.fetch });
-    if (!r.ok) return mensagem('Não consegui preparar o cargo: ' + r.erro);
-    const dado = await darCargo(guilda, pessoa, r.cargo.id, { token, buscar: opcoes?.fetch });
+    if (!pessoa) return aviso('Diz quem recebe o cargo.');
+    const dado = await darCargo(interacao.guild_id, pessoa, garantido.cargo.id, { token, buscar: opcoes?.fetch });
     if (!dado.ok) {
-      return mensagem('Criei o cargo mas não consegui dar: ' + dado.erro
-        + '\nNormalmente é o cargo do bot estar abaixo do cargo que ele tenta dar.');
+      return aviso(`${dado.erro}\nNormalmente é o cargo do bot estar **abaixo** do cargo que ele tenta dar. `
+        + 'Arrasta o cargo do bot para cima na lista do servidor.');
     }
-    return mensagem(`Pronto: <@${pessoa}> agora tem **${nome}**.`);
+    return feito('Cargo entregue', `<@${pessoa}> agora tem **${nome}**.`);
   }
-  return mensagem('Não conheço esse subcomando.');
+  return aviso('Não conheço esse subcomando.');
 }
 
-// Porta de entrada: recebe a interação já conferida e devolve a resposta.
+// --------------------------------------------------------- porta de entrada
+
 export async function responderInteracao(state, interacao, opcoes = {}) {
   if (interacao?.type === TIPO.PING) return respostaJson({ type: RESPOSTA.PONG });
-  if (interacao?.type !== TIPO.COMANDO) return mensagem('Não sei lidar com isso ainda.');
+  if (interacao?.type !== TIPO.COMANDO) return aviso('Não sei lidar com isso ainda.');
 
-  const { nome } = lerComando(interacao);
+  const { nome, opcoes: args, usuario } = lerComando(interacao);
+  // Uma porta só para tudo que mexe na live, em vez de repetir a checagem em
+  // cada comando e esquecer em um deles.
+  if (SO_DA_LIVE.has(nome) && !mandaNaLive(state, interacao)) {
+    return aviso('Esse comando é só para a administração do servidor da live.');
+  }
+
   switch (nome) {
-    case 'roleta': return mensagem(textoDaRodada(state), { soParaVoce: false });
-    case 'premios': return mensagem(textoDosPremios(state), { soParaVoce: false });
-    case 'corrida': return mensagem(textoDaCorrida(state), { soParaVoce: false });
-    case 'ganhadores': return mensagem(textoDosGanhadores(state), { soParaVoce: false });
-    case 'indicacoes': return mensagem(
-      'O ranking de indicações fica em ' + linkDoSite(state), { soParaVoce: false });
-    case 'pistas': return mensagem(textoDasPistas(), { soParaVoce: false });
-    case 'ajuda': return mensagem(textoDaAjuda());
-    case 'proximo': return mensagem(textoDoProximo(state), { soParaVoce: false });
+    case 'roleta': return cartaoRodada(state);
+    case 'premios': return cartaoPremios(state);
+    case 'corrida': return cartaoCorrida(state);
+    case 'ganhadores': return cartaoGanhadores(state);
+    case 'pistas': return cartaoPistas();
+    case 'ajuda': return cartaoAjuda(state, interacao);
+    case 'proximo': return cartaoProximo(state);
+    case 'participantes': return cartaoParticipantes(state);
+    case 'live': return cartaoLive(state);
+    case 'sorteador': return cartaoSorteador();
+    case 'top': return cartaoTop(state);
+
     case 'perfil': {
-      const quem = lerComando(interacao);
-      const alvo = quem.opcoes.pessoa
-        ? (interacao.data?.resolved?.users?.[quem.opcoes.pessoa]?.global_name
-          || interacao.data?.resolved?.users?.[quem.opcoes.pessoa]?.username)
-        : (quem.usuario?.global_name || quem.usuario?.username);
-      return mensagem(textoDoPerfil(state, alvo), { soParaVoce: false });
+      const escolhido = args.pessoa ? interacao.data?.resolved?.users?.[args.pessoa] : usuario;
+      return cartaoPerfil(state, escolhido?.global_name || escolhido?.username);
     }
+    case 'entrar': return usuario ? entrarNaRodada(state, usuario) : aviso('Não consegui ver quem é você.');
+    case 'sair': return usuario ? sairDaRodada(state, usuario) : aviso('Não consegui ver quem é você.');
+
     case 'sorteio': {
-      const { opcoes: o } = lerComando(interacao);
-      return mensagem(sorteioRapido(o.entre, o.quantos), { soParaVoce: false });
+      const nomes = String(args.entre || '').split(',').map(n => n.trim()).filter(Boolean);
+      if (nomes.length < 2) return aviso('Preciso de pelo menos dois nomes, separados por vírgula.');
+      const quantos = Math.max(1, Math.min(nomes.length, Number(args.quantos) || 1));
+      const resto = [...nomes];
+      const saiu = [];
+      while (saiu.length < quantos) saiu.push(resto.splice(sorteiaIndice(resto.length), 1)[0]);
+      return cartao({
+        titulo: '🎲 Sorteio', cor: COR.ouro, publico: true,
+        texto: `De ${nomes.length}: **${saiu.join('**, **')}**`,
+      });
     }
     case 'numero': {
-      const { opcoes: o } = lerComando(interacao);
-      return mensagem(numeroSorteado(o.ate), { soParaVoce: false });
+      const teto = Math.max(1, Math.min(1000000, Number(args.ate) || 1));
+      return cartao({
+        titulo: '🎲 Número sorteado', cor: COR.ouro, publico: true,
+        texto: `De 1 a ${teto}: **${sorteiaIndice(teto) + 1}**`,
+      });
     }
+
     case 'cargo': return comandoDeCargo(state, interacao, opcoes);
-    default: return mensagem('Não conheço esse comando.');
+
+    case 'abrir': {
+      const titulo = limpo(args.titulo).slice(0, 60);
+      if (!titulo) return aviso('Escreve o título do sorteio.');
+      if (state.round && !['done', 'finished', 'cancelled'].includes(state.round.phase)) {
+        return aviso('Já tem uma rodada em andamento. Usa **/cancelar** ou termina ela primeiro.');
+      }
+      const minutos = Math.max(1, Math.min(120, Number(args.minutos) || 10));
+      state.round = {
+        id: crypto.randomUUID(), title: titulo, minutes: minutos,
+        endAt: Date.now() + minutos * 60000, claimSeconds: 30, cooldown: 0,
+        phase: 'open', people: [], pending: [], rejected: [], waiting: [], skipped: [],
+        winner: null, spin: null, claimAt: 0, result: null,
+      };
+      return feito('Rodada aberta', `**${titulo}** · ${minutos} min de inscrição.`);
+    }
+    case 'fechar': {
+      if (state.round?.phase !== 'open') return aviso('As inscrições já não estão abertas.');
+      state.round.phase = 'closed';
+      return feito('Inscrições fechadas', `${(state.round.people || []).length} na roleta.`);
+    }
+    case 'cancelar': {
+      if (!state.round || ['done', 'finished', 'cancelled'].includes(state.round.phase)) {
+        return aviso('Não tem rodada para cancelar.');
+      }
+      Object.assign(state.round, {
+        phase: 'cancelled', people: [], pending: [], waiting: [], rejected: [], skipped: [],
+        winner: null, spin: null, claimAt: 0,
+      });
+      return feito('Rodada cancelada', 'A lista foi limpa.');
+    }
+    case 'pendentes': {
+      const lista = (state.history || []).filter(h => !h.cancelled && !h.delivered).slice(0, 10);
+      if (!lista.length) {
+        return cartao({ titulo: '📦 Nada pendente', texto: 'Todas as entregas estão feitas.', cor: COR.verde });
+      }
+      return cartao({
+        titulo: `📦 ${lista.length} ${lista.length === 1 ? 'entrega pendente' : 'entregas pendentes'}`,
+        cor: COR.ouro,
+        texto: lista.map(h => `• **${limpo(h.person?.name)}** — ${limpo(h.prize)}`
+          + (h.contactEmail ? ' · e-mail recebido' : ' · **sem e-mail**')).join('\n'),
+      });
+    }
+    case 'agendar': {
+      const quando = lerQuando(args.quando);
+      if (!quando) return aviso('Não entendi a data. Usa **12/06 18:00** ou só **18:00**.');
+      if (quando <= Date.now()) return aviso('Essa hora já passou.');
+      state.agendado = { titulo: limpo(args.titulo).slice(0, 60), quando };
+      return cartao({
+        titulo: '📅 Sorteio marcado', cor: COR.verde, publico: true,
+        texto: `**${state.agendado.titulo}**\n${new Date(quando).toLocaleString('pt-BR', DATA_CURTA)}`,
+      });
+    }
+    case 'anunciar': {
+      return cartao({
+        titulo: '📣 ' + (limpo(args.titulo) || 'Aviso da live'),
+        texto: limpo(args.texto).slice(0, 2000), cor: COR.rosa, publico: true,
+      });
+    }
+    case 'canal': {
+      state.discord ||= {};
+      state.discord.canalAvisos = String(args.onde || interacao.channel_id || '');
+      return feito('Canal definido', `Os avisos automáticos vão para <#${state.discord.canalAvisos}>.`);
+    }
+    case 'obs': {
+      return cartao({
+        titulo: '🎬 Tela do OBS',
+        texto: linkDoSite(state) + '?obs=1\nO link com a chave da dinâmica sai no painel da live.',
+      });
+    }
+    default: return aviso('Não conheço esse comando. Manda **/ajuda**.');
   }
 }
