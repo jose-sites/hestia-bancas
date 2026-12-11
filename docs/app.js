@@ -1,7 +1,7 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=bot-1';
-import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=bot-1';
-import { mountDynamics } from './dynamics-ui.js?v=bot-1';
+import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=bot-2';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=bot-2';
+import { mountDynamics } from './dynamics-ui.js?v=bot-2';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -88,7 +88,7 @@ function demoSnapshot(state = loadDemo()) {
   const view = snapshot(state, actor);
   view.dynamics = dynamicsSnapshot(state, actor, Date.now(), chaveObs);
   if (actor?.admin) {
-    view.bot = { appId: '', guildId: '', canalAvisos: '', temChavePublica: false, temToken: false, pronto: false };
+    view.bot = { appId: '', guildId: '', canalAvisos: '', comandosEm: 0, temChavePublica: false, temToken: false, pronto: false };
   }
   // No teste a aba da IA mostra um exemplo, só para dar para ver o formato.
   // As chaves de verdade moram no Worker e nunca passam pelo navegador.
@@ -883,6 +883,14 @@ function renderPanel() {
         form.reset();
       });
       botBox.append(form);
+      const sinc = create('div', undefined, 'panel-actions');
+      sinc.append(button('Registrar comandos no Discord',
+        (e) => perform({ type: 'bot:comandos' }, e.currentTarget), 'button'));
+      if (bot.comandosEm) {
+        sinc.append(create('span',
+          'último envio: ' + new Date(bot.comandosEm).toLocaleString('pt-BR'), 'muted'));
+      }
+      botBox.append(sinc);
       botBox.append(create('p',
         'Campo em branco mantém o que já está salvo. Para apagar, escreva um traço. '
         + 'O token e a chave pública entram e não saem: o painel só mostra se estão preenchidos.',
