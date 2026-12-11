@@ -1,7 +1,7 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=vitrine-1';
-import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=vitrine-1';
-import { mountDynamics } from './dynamics-ui.js?v=vitrine-1';
+import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=ia-1';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=ia-1';
+import { mountDynamics } from './dynamics-ui.js?v=ia-1';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -87,6 +87,21 @@ function demoSnapshot(state = loadDemo()) {
   localStorage.setItem(demoKey, JSON.stringify(state));
   const view = snapshot(state, actor);
   view.dynamics = dynamicsSnapshot(state, actor, Date.now(), chaveObs);
+  // No teste a aba da IA mostra um exemplo, só para dar para ver o formato.
+  // As chaves de verdade moram no Worker e nunca passam pelo navegador.
+  if (actor?.admin) {
+    view.ia = {
+      max: 5, ultimoErro: '', demo: true,
+      config: { endpoint: 'https://api.x.ai/v1/chat/completions', modelo: 'grok-3-mini' },
+      chaves: [
+        { posicao: 1, fim: '••••a1b2', livre: true, descansaAte: 0, motivo: '', usos: 48 },
+        { posicao: 2, fim: '••••c3d4', livre: false, descansaAte: Date.now() + 42000, motivo: 'limite', usos: 51 },
+        { posicao: 3, fim: '••••e5f6', livre: true, descansaAte: 0, motivo: '', usos: 12 },
+        { posicao: 4, fim: '••••', livre: true, descansaAte: 0, motivo: '', usos: 0 },
+        { posicao: 5, fim: '••••', livre: true, descansaAte: 0, motivo: '', usos: 0 },
+      ],
+    };
+  }
   return view;
 }
 
@@ -146,6 +161,13 @@ async function perform(action, trigger) {
     let next;
     if (demo) {
       const state = loadDemo();
+      // A IA vive só no Worker, então no teste não há o que salvar.
+      if (action.type.startsWith('ia:')) {
+        toast('No perfil de teste as chaves não são salvas.');
+        mutating = false;
+        if (trigger) trigger.disabled = false;
+        return;
+      }
       if (action.type.startsWith('dyn:')) dynamicsCommand(state, action, demoActor() || DEMO_USER, Date.now());
       else command(state, action, mockAdmin);
       localStorage.setItem(demoKey, JSON.stringify(state));
@@ -802,6 +824,70 @@ function renderPanel() {
   if (dynamicsParts.length) dynamicsBox.append(...dynamicsParts);
   else dynamicsBox.append(create('p', 'Entre com a conta hestiafps_ para montar dinâmicas.', 'muted note'));
 
+  // --------------------------------------------------------------- IA do bot
+  const iaBox = controlBox('IA do bot');
+  {
+    const ia = data?.ia;
+    if (!ia) {
+      iaBox.append(create('p', 'Esta parte precisa do Worker atualizado. Rode o deploy do backend.', 'muted note'));
+    } else {
+      if (ia.demo) iaBox.append(create('p', 'Exemplo do perfil de teste. As chaves de verdade ficam no Worker.', 'muted note'));
+      iaBox.append(create('p',
+        'Até ' + ia.max + ' chaves. Quando uma bate no limite da conta, a próxima assume sozinha '
+        + 'e a narração não para no meio da live.', 'muted note'));
+      const estado = create('div', undefined, 'ia-chaves');
+      for (const chave of ia.chaves) {
+        const linha = create('div', undefined, 'manage-row');
+        const quando = chave.descansaAte
+          ? new Date(chave.descansaAte).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+          : '';
+        linha.append(create('span', `${chave.posicao}. ${chave.fim}`));
+        linha.append(create('span',
+          chave.livre
+            ? (chave.usos ? `pronta · ${chave.usos} usos` : 'pronta')
+            : `${chave.motivo === 'invalida' ? 'chave recusada' : 'no limite'} · volta ${quando}`,
+          chave.livre ? 'muted' : 'warn'));
+        estado.append(linha);
+      }
+      if (ia.chaves.length) iaBox.append(estado);
+      else iaBox.append(create('p', 'Nenhuma chave cadastrada.', 'muted note'));
+      if (ia.ultimoErro) iaBox.append(create('p', 'Última falha: ' + ia.ultimoErro, 'warn note'));
+
+      const formChaves = create('form', undefined, 'panel-form ia-form');
+      for (let i = 0; i < ia.max; i++) {
+        field(formChaves, `Chave ${i + 1}`, `chave${i}`, {
+          type: 'password', required: false, autocomplete: 'off', spellcheck: false,
+          placeholder: ia.chaves[i]?.fim || 'vazia',
+        });
+      }
+      const enviar = create('button', 'Salvar chaves', 'button primary');
+      enviar.type = 'submit';
+      formChaves.append(enviar);
+      formChaves.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const dados = new FormData(formChaves);
+        // Campo em branco mantém a chave que já estava lá; para apagar, o
+        // painel manda um traço. Assim ninguém perde tudo sem querer.
+        const chaves = Array.from({ length: ia.max }, (_, i) => {
+          const valor = String(dados.get(`chave${i}`) ?? '').trim();
+          if (!valor) return null;
+          return valor === '-' ? '' : valor;
+        });
+        perform({ type: 'ia:chaves', chaves }, enviar);
+        formChaves.reset();
+      });
+      iaBox.append(formChaves);
+      iaBox.append(create('p',
+        'Campo em branco mantém a chave atual. Para apagar uma, escreva um traço.', 'muted note'));
+
+      const formConfig = create('form', undefined, 'panel-form ia-form');
+      field(formConfig, 'Endereço da API', 'endpoint', { type: 'text', value: ia.config.endpoint });
+      field(formConfig, 'Modelo', 'modelo', { value: ia.config.modelo });
+      bindForm(formConfig, 'ia:config', 'Salvar provedor');
+      iaBox.append(formConfig);
+    }
+  }
+
   const categories = [
     ['rodada', 'Rodada', [roundBox]],
     ['participantes', `Participantes${round?.pendingCount ? ` (${round.pendingCount})` : ''}`, [participantBox]],
@@ -812,6 +898,7 @@ function renderPanel() {
     ['numeros', 'Números', [stats]],
     ['aparencia', 'Aparência', [settingsBox]],
     ['obs', 'OBS e chat', [obsBox, chatBox]],
+    ['ia', 'IA do bot', [iaBox]],
   ];
   const nav = $('panel-categories');
   nav.replaceChildren(...categories.map(([id, title]) => {

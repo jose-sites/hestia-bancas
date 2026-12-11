@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  MAX_CHAVES, estadoDasChaves, fimDaChave, iaVazia, perguntarIA, salvarChaves,
+} from '../backend/ia.js';
+
+const AGORA = 1_700_000_000_000;
+
+function baseState(chaves = ['k-um', 'k-dois', 'k-tres']) {
+  return { iaChaves: chaves, ia: iaVazia(), iaConfig: { endpoint: 'https://exemplo/v1', modelo: 'teste' } };
+}
+
+// Um fetch de mentira: recebe uma função que decide a resposta por chave, e
+// anota quais chaves foram tentadas e em que ordem.
+function fingeFetch(responder) {
+  const tentadas = [];
+  const fn = async (url, init) => {
+    const chave = String(init.headers.authorization).replace('Bearer ', '');
+    tentadas.push(chave);
+    return responder(chave, JSON.parse(init.body));
+  };
+  fn.tentadas = tentadas;
+  return fn;
+}
+
+const respostaOk = (texto) => ({
+  ok: true, status: 200,
+  json: async () => ({ choices: [{ message: { content: texto } }] }),
+  headers: new Map(),
+});
+const respostaErro = (status, cabecalhos = {}) => ({
+  ok: false, status,
+  json: async () => ({}),
+  headers: { get: (nome) => cabecalhos[nome] ?? null },
+});
+
+test('a chave nunca aparece inteira, só os quatro últimos', () => {
+  assert.equal(fimDaChave('xai-abcdefgh1234'), '••••1234');
+  assert.equal(fimDaChave('abc'), '••••');
+  assert.equal(fimDaChave(''), '••••');
+  // O estado para o painel não pode carregar a chave em campo nenhum.
+  const estado = estadoDasChaves(iaVazia(), ['xai-segredo-total-9999'], AGORA);
+  assert.equal(JSON.stringify(estado).includes('segredo'), false);
+  assert.equal(estado[0].fim, '••••9999');
+});
+
+test('a primeira chave responde e a vez passa para a seguinte', async () => {
+  const state = baseState();
+  const buscar = fingeFetch(() => respostaOk('  narração pronta  '));
+  const r1 = await perguntarIA(state, { mensagens: [{ role: 'user', content: 'oi' }] },
+    { agora: AGORA, fetch: buscar });
+  assert.deepEqual(r1, { texto: 'narração pronta', chave: 0 });
+  assert.equal(state.ia.proxima, 1);
+  // A próxima pergunta começa pela segunda chave: a carga se espalha em vez
+  // de martelar a primeira até ela cair.
+  const r2 = await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
+  assert.equal(r2.chave, 1);
+  assert.deepEqual(buscar.tentadas, ['k-um', 'k-dois']);
+});
+
+test('chave que estoura o limite sai de cena e a próxima assume na hora', async () => {
+  const state = baseState();
+  const buscar = fingeFetch((chave) => chave === 'k-um' ? respostaErro(429) : respostaOk('seguiu'));
+  const r = await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
+  assert.equal(r.texto, 'seguiu');
+  assert.equal(r.chave, 1);
+  assert.deepEqual(buscar.tentadas, ['k-um', 'k-dois']);
+  // A que estourou fica de castigo e nem é tentada na pergunta seguinte.
+  assert.ok(state.ia.castigo[0] > AGORA);
+  const estado = estadoDasChaves(state.ia, state.iaChaves, AGORA);
+  assert.equal(estado[0].livre, false);
+  assert.equal(estado[0].motivo, 'limite');
+  assert.equal(estado[1].livre, true);
+});
+
+test('o Retry-After manda no tamanho do castigo', async () => {
+  const state = baseState();
+  const buscar = fingeFetch((chave) =>
+    chave === 'k-um' ? respostaErro(429, { 'retry-after': '30' }) : respostaOk('ok'));
+  await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
+  assert.equal(state.ia.castigo[0], AGORA + 30000);
+});
+
+test('espera longa é tratada como cota do dia, não do minuto', async () => {
+  const state = baseState();
+  const buscar = fingeFetch((chave) =>
+    chave === 'k-um' ? respostaErro(429, { 'retry-after': '1800' }) : respostaOk('ok'));
+  await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
+  assert.equal(state.ia.erros[0], 'limiteDia');
+  assert.equal(state.ia.castigo[0], AGORA + 1800000);
+});
+
+test('chave errada fica fora do dia inteiro, em vez de ser tentada sem parar', async () => {
+  const state = baseState();
+  const buscar = fingeFetch((chave) => chave === 'k-um' ? respostaErro(401) : respostaOk('ok'));
+  await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
+  assert.equal(state.ia.erros[0], 'invalida');
+  assert.ok(state.ia.castigo[0] - AGORA >= 86400000);
+});
+
+test('rede caindo em todas devolve nulo, e o site segue sem a IA', async () => {
+  const state = baseState();
+  const buscar = fingeFetch(() => { throw new Error('rede caiu'); });
+  const r = await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
+  assert.equal(r, null);
+  assert.equal(state.ia.ultimoErro, 'nenhuma chave respondeu');
+  assert.deepEqual(buscar.tentadas, ['k-um', 'k-dois', 'k-tres']);
+  // Com todas de castigo, a próxima pergunta nem chega a tentar a rede.
+  buscar.tentadas.length = 0;
+  assert.equal(await perguntarIA(state, { mensagens: [] }, { agora: AGORA + 1, fetch: buscar }), null);
+  assert.deepEqual(buscar.tentadas, []);
+  assert.equal(state.ia.ultimoErro, 'todas as chaves de castigo');
+});
+
+test('passado o castigo, a chave volta a ser usada sozinha', async () => {
+  const state = baseState(['k-um', 'k-dois']);
+  const buscar = fingeFetch((chave) => chave === 'k-um' ? respostaErro(429) : respostaOk('ok'));
+  await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
+  const volta = state.ia.castigo[0] + 1;
+  const bom = fingeFetch(() => respostaOk('voltou'));
+  const r = await perguntarIA(state, { mensagens: [] }, { agora: volta, fetch: bom });
+  assert.equal(r.texto, 'voltou');
+  assert.deepEqual(bom.tentadas, ['k-um']);
+});
+
+test('resposta vazia ou sem texto conta como falha e vai para a próxima', async () => {
+  const state = baseState();
+  const buscar = fingeFetch((chave) => chave === 'k-um'
+    ? { ok: true, status: 200, json: async () => ({ choices: [] }), headers: new Map() }
+    : respostaOk('deu certo'));
+  const r = await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
+  assert.equal(r.texto, 'deu certo');
+  assert.equal(state.ia.erros[0], 'falha');
+});
+
+test('sem chave cadastrada não tenta rede nenhuma', async () => {
+  const state = baseState([]);
+  const buscar = fingeFetch(() => respostaOk('nunca'));
+  assert.equal(await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar }), null);
+  assert.deepEqual(buscar.tentadas, []);
+  assert.equal(state.ia.ultimoErro, 'sem chave cadastrada');
+});
+
+test('o sistema e as mensagens vão no corpo, na ordem certa', async () => {
+  const state = baseState(['k-um']);
+  let corpo;
+  const buscar = fingeFetch((_, enviado) => { corpo = enviado; return respostaOk('ok'); });
+  await perguntarIA(state, {
+    sistema: 'Você narra corridas.',
+    mensagens: [{ role: 'user', content: 'volta 2' }],
+    maxTokens: 120, temperatura: 0.2,
+  }, { agora: AGORA, fetch: buscar });
+  assert.equal(corpo.model, 'teste');
+  assert.equal(corpo.max_tokens, 120);
+  assert.equal(corpo.temperature, 0.2);
+  assert.deepEqual(corpo.messages, [
+    { role: 'system', content: 'Você narra corridas.' },
+    { role: 'user', content: 'volta 2' },
+  ]);
+});
+
+test('salvar chaves aceita cinco, apaga as vazias e guarda só o que veio', () => {
+  const state = { iaChaves: [], ia: iaVazia() };
+  const estado = salvarChaves(state, ['a1', 'b2', '', 'd4', 'e5', 'f6-sobra']);
+  assert.equal(state.iaChaves.length, MAX_CHAVES);
+  assert.deepEqual(state.iaChaves, ['a1', 'b2', '', 'd4', 'e5']);
+  assert.equal(estado.length, MAX_CHAVES);
+});
+
+test('campo deixado com a máscara mantém a chave que já estava lá', () => {
+  const state = { iaChaves: ['antiga-1111', 'antiga-2222'], ia: iaVazia() };
+  salvarChaves(state, ['••••1111', 'nova-3333']);
+  // Quem abre o painel vê a máscara; salvar sem reescrever não pode apagar.
+  assert.equal(state.iaChaves[0], 'antiga-1111');
+  assert.equal(state.iaChaves[1], 'nova-3333');
+});
+
+test('trocar uma chave limpa o castigo dela, mas não o das outras', () => {
+  const state = { iaChaves: ['a', 'b'], ia: iaVazia() };
+  state.ia.castigo = { 0: AGORA + 50000, 1: AGORA + 50000 };
+  state.ia.erros = { 0: 'limite', 1: 'invalida' };
+  salvarChaves(state, ['a', 'nova']);
+  assert.equal(state.ia.castigo[0], AGORA + 50000);
+  assert.equal(state.ia.castigo[1], undefined);
+});
+
+test('chave com espaço ou gigante é recusada antes de ser guardada', () => {
+  const state = { iaChaves: [], ia: iaVazia() };
+  assert.throws(() => salvarChaves(state, ['com espaço']), /Chave 1/);
+  assert.throws(() => salvarChaves(state, ['ok', 'x'.repeat(401)]), /Chave 2/);
+});

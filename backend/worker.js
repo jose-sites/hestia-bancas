@@ -1,6 +1,7 @@
 import { captureEmailFromChat, clearHistory, command, confirmFromChat, emptyState, snapshot } from '../docs/engine.js';
 import { parseReferralPhrase, validReferral } from '../docs/referrals.js';
 import { bananaFromChat, dynamicsCommand, dynamicsSnapshot, settleDynamics } from '../docs/dynamics.js';
+import { IA_PADRAO, MAX_CHAVES, estadoDasChaves, salvarChaves } from './ia.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -247,6 +248,28 @@ async function callback(url, env) {
   return redirect(destination.href);
 }
 
+// Ações ia:* do painel. Só a apresentadora mexe nisto, e a chave em si nunca
+// sai deste Worker: o painel manda a chave nova e recebe de volta só a máscara.
+function comandoIA(state, action, actor) {
+  if (!actor?.admin) throw new Error('Esta ação é exclusiva do apresentador.');
+  if (action.type === 'ia:chaves') {
+    if (!Array.isArray(action.chaves)) throw new Error('Envie a lista de chaves.');
+    return salvarChaves(state, action.chaves);
+  }
+  if (action.type === 'ia:config') {
+    const endpoint = String(action.endpoint ?? IA_PADRAO.endpoint).trim();
+    // Precisa ser https: a chave viaja no cabeçalho da chamada.
+    if (!/^https:\/\/\S+$/.test(endpoint) || endpoint.length > 300) {
+      throw new Error('O endereço da API precisa começar com https://.');
+    }
+    const modelo = String(action.modelo ?? IA_PADRAO.modelo).trim();
+    if (!modelo || modelo.length > 80) throw new Error('Informe o nome do modelo.');
+    state.iaConfig = { ...(state.iaConfig || {}), endpoint, modelo };
+    return state.iaConfig;
+  }
+  throw new Error('Ação de IA desconhecida.');
+}
+
 function roomRequest(env, path, body) {
   const room = env.GIRO.get(env.GIRO.idFromName('giro-live'));
   return room.fetch('https://internal/' + path, { method: 'POST', body: JSON.stringify(body) });
@@ -384,9 +407,13 @@ export class Giro {
     }
     // Ações das dinâmicas usam o prefixo dyn: e vão para o motor próprio.
     const dinamica = action && typeof action.type === 'string' && action.type.startsWith('dyn:');
+    // As da IA usam ia: e ficam só aqui no Worker. Elas mexem em chave de API,
+    // que não pode nem passar perto do motor compartilhado com o navegador.
+    const daIA = action && typeof action.type === 'string' && action.type.startsWith('ia:');
     if (action) {
       try {
-        if (dinamica) dynamicsCommand(state, action, actor, now);
+        if (daIA) comandoIA(state, action, actor);
+        else if (dinamica) dynamicsCommand(state, action, actor, now);
         else command(state, action, actor, now);
       } catch (error) { return json({ error: error.message }, 409); }
       if (action.type === 'removeReferral') sql.exec('DELETE FROM referrals WHERE viewer_id = ?', action.viewerId);
@@ -404,6 +431,14 @@ export class Giro {
       view.myReferrer = source ? { name: source.referrer_name, login: source.referrer_login } : null;
     }
     if (actor?.admin) {
+      // Só a apresentadora vê o estado das chaves, e mesmo ela vê apenas os
+      // quatro últimos caracteres: a chave inteira não sai do Worker.
+      view.ia = {
+        chaves: estadoDasChaves(state.ia, state.iaChaves || [], now),
+        config: { ...IA_PADRAO, ...(state.iaConfig || {}) },
+        ultimoErro: state.ia?.ultimoErro || '',
+        max: MAX_CHAVES,
+      };
       view.referralsPaused = state.referralsEnabled === false;
       view.referralTotal = sql.exec('SELECT COUNT(*) AS total FROM referrals').toArray()[0]?.total || 0;
       view.referralRanking = sql.exec('SELECT referrer_id AS id, referrer_login AS login, referrer_name AS name, COUNT(*) AS total FROM referrals GROUP BY referrer_id ORDER BY total DESC LIMIT 100').toArray();
