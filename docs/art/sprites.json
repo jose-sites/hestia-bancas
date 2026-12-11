@@ -1,7 +1,22 @@
 {
   "_leia": "Cada entrada aponta para uma folha de sprite em docs/art/. Enquanto a entrada não existir ou o arquivo faltar, a dinâmica usa o desenho vetorial de reserva. Veja docs/art/README.md.",
   "sprites": {
-    "cavalo": null,
-    "macaco": null
+    "cavalo": {
+      "arquivo": "cavalo.png",
+      "quadros": 5,
+      "largura": 82,
+      "altura": 66,
+      "fps": 12,
+      "espelhar": true,
+      "tingir": true
+    },
+    "macaco": {
+      "arquivo": "macaco.png",
+      "quadros": 4,
+      "largura": 17,
+      "altura": 20,
+      "fps": 8,
+      "tingir": true
+    }
   }
 }

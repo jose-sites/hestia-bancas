@@ -229,10 +229,13 @@ function tingir(imagem, cor) {
   tela.height = imagem.naturalHeight;
   const ctx = tela.getContext('2d');
   ctx.drawImage(imagem, 0, 0);
-  ctx.globalCompositeOperation = 'source-atop';
+  ctx.globalCompositeOperation = 'color';
   ctx.fillStyle = cor;
-  ctx.globalAlpha = 0.55;
   ctx.fillRect(0, 0, tela.width, tela.height);
+  // 'color' pinta o retângulo inteiro, inclusive onde não há desenho.
+  // O recorte devolve a transparência original.
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(imagem, 0, 0);
   cacheTingido.set(chave, tela);
   if (cacheTingido.size > 64) cacheTingido.delete(cacheTingido.keys().next().value);
   return tela;

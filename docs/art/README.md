@@ -51,3 +51,14 @@ obrigatório citar o autor em algum lugar do site.
 
 Se a sua folha tiver espaço entre quadros ou ordem diferente, me mande o arquivo que eu
 ajusto o código para ele.
+
+## Arquivos nesta pasta
+
+- **cavalo.png** — ciclo de galope em 5 quadros de 82 × 66, de *pixel horse* de alizard
+  (<https://opengameart.org/content/pixel-horse>), licença **CC0**, que é domínio público e
+  não exige crédito. O original vinha com fundo branco sólido e o cavalo virado para a
+  esquerda. Aqui o fundo foi apagado e o giro para a direita é feito pelo `espelhar`.
+- **macaco.png** — 4 quadros de 17 × 20, recortados do canto superior esquerdo de
+  *Monkey on Mars* de Dan Norder, licença **CC0**. A folha original era 164 × 120, com
+  vários macacos de traje espacial e um fundo em amarelo-chave; aqui só entraram os quatro
+  macacos marrons, já centralizados numa célula de tamanho igual e com o fundo apagado.

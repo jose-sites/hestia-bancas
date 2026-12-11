@@ -140,10 +140,11 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
     ctx.fillText(String(dyn.players[i].numero ?? i + 1), pistaX - 15, centro);
     // Rastro e cavalo.
     const x = pistaX + 4 + avanco * (pistaW - 10);
+    const trilhaY = centro + Math.min(11, altura * 0.33);
     ctx.fillStyle = (dyn.players[i].cor || CORES[i % CORES.length]) + '33';
-    roundRect(ctx, pistaX + 4, centro - 4, Math.max(0, x - pistaX - 4), 8, 4);
-    drawFigura(ctx, 'cavalo', dyn.players[i].cor || CORES[i % CORES.length], x, centro,
-      altura * 1.5, tempo + i * 90, progresso >= 1);
+    roundRect(ctx, pistaX + 4, trilhaY - 2, Math.max(0, x - pistaX - 4), 5, 3);
+    drawFigura(ctx, 'cavalo', dyn.players[i].cor || CORES[i % CORES.length], x, centro - 1,
+      altura * 1.75, tempo + i * 90, progresso >= 1);
     // Colocação ao vivo.
     ctx.textAlign = 'left';
     ctx.fillStyle = lugar.get(i) <= dyn.config.podium ? '#ffd58b' : '#6f5c8a';
@@ -155,7 +156,7 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
 function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
   const count = dyn.players.length;
   const largura = 1000;
-  const altura = 560;
+  const altura = 440;
   if (ctx.canvas.width !== largura || ctx.canvas.height !== altura) {
     ctx.canvas.width = largura;
     ctx.canvas.height = altura;
@@ -196,7 +197,7 @@ function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
     ctx.stroke();
     // Macaco.
     drawFigura(ctx, 'macaco', dyn.players[i].cor || CORES[i % CORES.length], x, y,
-      Math.max(18, Math.min(38, colunaW * 0.95)), tempo + i * 110, progresso >= 1);
+      Math.max(20, Math.min(52, colunaW * 1.1)), tempo + i * 110, progresso >= 1);
     // Número embaixo.
     ctx.fillStyle = '#cbbade';
     ctx.font = `800 ${Math.min(12, colunaW * 0.34)}px system-ui, sans-serif`;
