@@ -1,8 +1,8 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, META, PISTAS, simulateLeg } from './dynamics.js?v=roleta-1';
-import { ajustaRelogio } from './engine.js?v=roleta-1';
-import { ICONES, SPRITES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=roleta-1';
+import { CORES, GAMES, GAME_IDS, META, PISTAS, armaDe, simulateLeg } from './dynamics.js?v=vitrine-1';
+import { ajustaRelogio } from './engine.js?v=vitrine-1';
+import { ICONES, SPRITES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=vitrine-1';
 
 const iconeDe = (game) => ICONES[game] || 'ficha';
 
@@ -746,6 +746,7 @@ function rngLocal(seed) {
 
 export function mountDynamics({ perform, toast, refreshPanel }) {
   let frame = 0;
+  let destaqueFrame = 0;
   let offset = null;
   let escolha = GAME_IDS[0];
   let stageVersion;
@@ -755,6 +756,12 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
   function stopAnimation() {
     cancelAnimationFrame(frame);
     frame = 0;
+  }
+
+  function stopTudo() {
+    stopAnimation();
+    cancelAnimationFrame(destaqueFrame);
+    destaqueFrame = 0;
   }
 
   // ---------------------------------------------------------- palco
@@ -1066,7 +1073,81 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
   }
 
   // ---------------------------------------------------------- entrada
+  // Vitrine da sala na página inicial: as quatro pistas com o bicho de cada
+  // uma andando. Usa os mesmos sprites da sala, então não custa arte nova, e
+  // serve para quem cai na home saber que a sala existe.
+  function renderDestaque(data, route) {
+    const secao = $('sala-destaque');
+    if (!secao) return;
+    const aberta = $('dinamicas')?.dataset.sala === 'aberta';
+    const admin = Boolean(data?.viewer?.admin);
+    const mostrar = route === 'inicio' && (aberta || admin);
+    secao.hidden = !mostrar;
+    if (!mostrar) {
+      cancelAnimationFrame(destaqueFrame);
+      destaqueFrame = 0;
+      return;
+    }
+    loadSprites();
+    const caixa = $('sala-cards');
+    const rodando = data?.dynamics?.phase === 'running' ? data.dynamics.game : '';
+    const chave = PISTAS.join(',') + '|' + rodando;
+    if (caixa.dataset.chave !== chave) {
+      caixa.dataset.chave = chave;
+      caixa.replaceChildren(...PISTAS.map(id => {
+        const jogo = GAMES[id];
+        const cartao = create('div', '', 'sala-card');
+        cartao.dataset.jogo = id;
+        const tela = create('canvas');
+        tela.width = 260;
+        tela.height = 144;
+        cartao.append(tela, create('h3', jogo.nome), create('p', jogo.resumo),
+          create('span', 'joga ' + armaDe(id).nome, 'sala-arma'));
+        if (rodando === id) cartao.append(create('span', 'AO VIVO', 'sala-vivo'));
+        return cartao;
+      }));
+    }
+    if (destaqueFrame) return;
+    const pinta = () => {
+      const agora = Date.now();
+      for (const cartao of caixa.children) {
+        const tela = cartao.querySelector('canvas');
+        const ctx = tela.getContext('2d');
+        const id = cartao.dataset.jogo;
+        const fundo = GAMES[id].cenario;
+        ctx.clearRect(0, 0, tela.width, tela.height);
+        ctx.fillStyle = fundo === 'espaco' ? '#0a0820' : fundo === 'lava' ? '#2a0f0a'
+          : fundo === 'cipo' ? '#122018' : '#1b2a1d';
+        ctx.fillRect(0, 0, tela.width, tela.height);
+        if (fundo === 'lava') {
+          const g = ctx.createLinearGradient(0, 104, 0, 144);
+          g.addColorStop(0, '#ff8a2a');
+          g.addColorStop(1, '#6e1206');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 108 + Math.sin(agora / 500) * 3, tela.width, 40);
+        } else if (fundo === 'espaco') {
+          const r = rngLocal(7);
+          for (let e = 0; e < 26; e++) {
+            ctx.fillStyle = `rgba(255,255,255,${0.2 + r() * 0.5})`;
+            ctx.fillRect(r() * tela.width, r() * tela.height, 1.6, 1.6);
+          }
+        } else {
+          ctx.fillStyle = 'rgba(255,255,255,.05)';
+          for (let f = 0; f < tela.width; f += 34) ctx.fillRect(f, 0, 17, tela.height);
+        }
+        // Três bichos em tamanhos diferentes, para dar profundidade no cartão.
+        [[0.26, 0.82, 52], [0.54, 0.96, 66], [0.8, 0.7, 44]].forEach(([fx, fy, tam], k) => {
+          drawFigura(ctx, SPRITES[id] || 'cavalo', CORES[(k * 2 + 1) % CORES.length],
+            tela.width * fx, tela.height * fy - 26, tam, agora + k * 160, false, tam * 0.9);
+        });
+      }
+      destaqueFrame = requestAnimationFrame(pinta);
+    };
+    pinta();
+  }
+
   function render(data, route, obs) {
+    renderDestaque(data, route);
     const ativo = route === 'dinamicas';
     if (ativo) loadSprites();
     if (!ativo) {
@@ -1148,7 +1229,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
 
   return {
     render,
-    stop: stopAnimation,
+    stop: stopTudo,
     // Chamado pelo Painel da live para montar a categoria Dinâmicas.
     adminParts: (data) => buildAdmin(data),
     // Chave de cache do painel: muda quando o controle precisa ser redesenhado.

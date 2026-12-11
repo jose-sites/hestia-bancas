@@ -12,9 +12,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=roleta-1">
-  <link rel="stylesheet" href="./dynamics.css?v=roleta-1">
-  <script src="./app.js?v=roleta-1" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=vitrine-1">
+  <link rel="stylesheet" href="./dynamics.css?v=vitrine-1">
+  <script src="./app.js?v=vitrine-1" type="module"></script>
 </head>
 <body>
   <header class="topbar">
@@ -60,6 +60,14 @@
       </section>
     </section>
     <div class="flow-strip" aria-label="Como funciona"><div><span>01</span><strong>Entre com a Twitch</strong></div><div><span>02</span><strong>Confirme se for sorteado</strong></div><div><span>03</span><strong>Descubra seu prêmio</strong></div></div>
+    <!-- Vitrine da sala de dinâmicas. Fica escondida enquanto a sala está em
+         produção, e aparece sozinha quando data-sala do #dinamicas vira "aberta". -->
+    <section id="sala-destaque" class="section sala-destaque" aria-labelledby="sala-destaque-heading" hidden>
+      <div class="section-head"><div><span class="eyebrow">SALA DE DINÂMICAS</span>
+        <h2 id="sala-destaque-heading">As pistas da live</h2></div>
+        <p>Quem entra na roleta entra nas pistas. Entre uma volta e outra, o chat joga coisa nos outros.</p></div>
+      <div id="sala-cards" class="sala-cards"></div>
+    </section>
     <section id="my-referrals" class="section my-referrals" aria-labelledby="my-referrals-heading" hidden>
       <div class="section-head"><div><span class="eyebrow">INDICAÇÕES DA LIVE</span><h2 id="my-referrals-heading">Quem você trouxe</h2></div>
         <p id="my-referrals-note"></p></div>

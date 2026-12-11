@@ -199,6 +199,10 @@ body {
 .brand-logo { width: 39px; height: 39px; object-fit: contain; filter: drop-shadow(0 0 12px #bb66ff88); }
 .hero-logo { display:block; width:clamp(76px,9vw,130px); height:auto; margin:0 0 .75rem; filter:drop-shadow(0 9px 24px #b63bea55); }
 .section { min-height:calc(100vh - 150px); padding:clamp(2rem,5vw,4rem) 0; border-top:0; }
+/* Prêmios e Histórico são abas inteiras e por isso ocupam uma tela. Os blocos
+   que ficam empilhados na página inicial não são abas: com a altura mínima da
+   regra acima, cada um deles abria mil pixels de vazio embaixo de si. */
+#sala-destaque, #my-referrals, #my-deliveries { min-height:0; padding:clamp(1.4rem,3vw,2.4rem) 0; }
 .section-head { padding:1.35rem 1.55rem; border:1px solid #714c96; border-radius:16px; background:linear-gradient(110deg,#3e1b61,#211532 76%); box-shadow:0 14px 46px #12091f66; }
 .section-head .eyebrow { color:#a7f5e6; }
 .section-head h2 { font-size:clamp(2.6rem,5vw,4.3rem); color:#faf1ff; }

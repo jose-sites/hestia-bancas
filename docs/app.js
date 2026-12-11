@@ -1,7 +1,7 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=roleta-1';
-import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=roleta-1';
-import { mountDynamics } from './dynamics-ui.js?v=roleta-1';
+import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=vitrine-1';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=vitrine-1';
+import { mountDynamics } from './dynamics-ui.js?v=vitrine-1';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');

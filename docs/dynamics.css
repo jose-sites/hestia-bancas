@@ -129,3 +129,18 @@
 .dyn-me-top strong { display: inline-flex; align-items: center; gap: .4rem; }
 
 .dyn-aviso { margin: 0; padding: 1.4rem; text-align: center; color: #ffd3a8; }
+
+/* ------------------------------------------------- vitrine da sala na home */
+.sala-cards { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.sala-card { position: relative; display: grid; gap: .5rem; padding: .85rem .9rem 1rem;
+  border: 1px solid #5e437e66; border-radius: 18px; overflow: hidden;
+  background: linear-gradient(170deg, #2a1c44, #1b1330 70%); }
+.sala-card canvas { display: block; width: 100%; height: 72px; image-rendering: pixelated; }
+.sala-card h3 { margin: 0; font-size: 1rem; letter-spacing: .01em; }
+.sala-card p { margin: 0; font-size: .82rem; line-height: 1.35; color: #b9abc9; }
+.sala-arma { justify-self: start; padding: .2rem .55rem; border-radius: 999px;
+  font-size: .74rem; font-weight: 700; color: #180d26; background: var(--gold, #ffd58b); }
+.sala-vivo { position: absolute; top: .6rem; right: .6rem; padding: .18rem .5rem;
+  border-radius: 999px; font-size: .68rem; font-weight: 800; letter-spacing: .04em;
+  color: #0b2018; background: #88efdb; }
+@media (max-width: 680px) { .sala-cards { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } }
