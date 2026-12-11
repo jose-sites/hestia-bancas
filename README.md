@@ -52,10 +52,20 @@ Em cada rodada, a primeira roleta sorteia com chances iguais entre todas as cont
 
 A página **Dinâmicas** abre uma sala com as pistas da live. Quem participa sai do sorteio entre os aprovados da rodada atual, ou de uma lista de nomes digitada para testar.
 
-| Dinâmica | Quem vê por padrão | Como termina |
+| Dinâmica | Arma entre as voltas | Como termina |
 | --- | --- | --- |
-| 🐎 Corrida de Cavalos | a apresentadora, o OBS e quem está correndo | os primeiros a cruzar a linha |
-| 🐒 Escalada do Macaco | a apresentadora, o OBS e quem está subindo | os primeiros a chegar no topo |
+| 🐎 Corrida de Cavalos | lama | os primeiros a cruzar a linha |
+| 🚀 Corrida Espacial | meteoro | os primeiros a cruzar a linha |
+| 🐒 Escalada do Macaco | banana | os primeiros a chegar no topo |
+| 🌋 Fuga da Lava | pedra | **a lava engole os últimos a cada volta** |
+
+Todas aparecem só para a apresentadora, para a janela do OBS e para quem está na pista —
+quem está correndo precisa ver a corrida para escolher o alvo no celular.
+
+A **Fuga da Lava** é a única com eliminação: no fim de cada volta a lava sobe e engole quem
+está mais atrás. As eliminações são repartidas pelas voltas configuradas, então quinze
+pessoas em três voltas não viram quinze voltas. Quem a lava pega para de subir, não pode
+mais jogar pedra e não pode mais ser alvo.
 
 A visibilidade de cada dinâmica pode ser trocada no controle. O tamanho do pódio e os prêmios de cada posição (por exemplo `Banca dobrada, 30 reais, 20 reais`) são configurados ao criar.
 

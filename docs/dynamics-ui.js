@@ -1,7 +1,7 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, META, PISTAS, simulateLeg } from './dynamics.js?v=pistas-1';
-import { ICONES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=pistas-1';
+import { CORES, GAMES, GAME_IDS, META, PISTAS, simulateLeg } from './dynamics.js?v=quatro-pistas-1';
+import { ICONES, SPRITES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=quatro-pistas-1';
 
 const iconeDe = (game) => ICONES[game] || 'ficha';
 
@@ -82,9 +82,23 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
   }
   const pistaX = 150;
   const pistaW = largura - pistaX - 48;
+  const espaco = dyn.corrida?.cenario === 'espaco';
   ctx.clearRect(0, 0, largura, total);
-  ctx.fillStyle = '#130c20';
+  ctx.fillStyle = espaco ? '#070512' : '#130c20';
   ctx.fillRect(0, 0, largura, total);
+  if (espaco) {
+    // Estrelas fixas, tiradas da própria semente, para não piscarem a cada quadro.
+    const estrela = rngLocal(dyn.seed || 1);
+    for (let e = 0; e < 90; e++) {
+      const ex = estrela() * largura;
+      const ey = estrela() * total;
+      const r = 0.6 + estrela() * 1.5;
+      ctx.fillStyle = `rgba(255,255,255,${0.2 + estrela() * 0.6})`;
+      ctx.beginPath();
+      ctx.arc(ex, ey, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   // Linha de chegada.
   ctx.fillStyle = '#ffffff12';
   for (let f = 0; f < 10; f++) {
@@ -104,7 +118,7 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
     const y = topo + i * altura;
     const centro = y + altura / 2;
     const avanco = trackValue(sim.pista[i], progresso) / META;
-    ctx.fillStyle = i % 2 ? '#1a1128' : '#1e1430';
+    ctx.fillStyle = espaco ? (i % 2 ? '#0d0a1e' : '#120d26') : (i % 2 ? '#1a1128' : '#1e1430');
     ctx.fillRect(pistaX, y, pistaW + 6, altura - 2);
     // Nome e número.
     ctx.textAlign = 'right';
@@ -123,8 +137,8 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
     const trilhaY = centro + Math.min(11, altura * 0.33);
     ctx.fillStyle = (dyn.players[i].cor || CORES[i % CORES.length]) + '33';
     roundRect(ctx, pistaX + 4, trilhaY - 2, Math.max(0, x - pistaX - 4), 5, 3);
-    drawFigura(ctx, 'cavalo', dyn.players[i].cor || CORES[i % CORES.length], x, centro - 1,
-      altura * 1.75, tempo + i * 90, progresso >= 1);
+    drawFigura(ctx, SPRITES[dyn.game] || 'cavalo', dyn.players[i].cor || CORES[i % CORES.length],
+      x, centro - 1, altura * 1.75, tempo + i * 90, progresso >= 1, altura * 1.25);
     // Só na pista da própria pessoa, e só quando a munição acaba: um aviso
     // curto em cima do cavalo. Contador de quantas levou poluía demais a tela.
     if (dyn.me?.lugar === i && dyn.minhaBanana?.restantes === 0) {
@@ -153,27 +167,44 @@ function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
   const colunaW = largura / count;
   const base = altura - 34;
   const topo = 40;
+  const lava = dyn.corrida?.cenario === 'lava';
   ctx.clearRect(0, 0, largura, altura);
-  ctx.fillStyle = '#130c20';
+  ctx.fillStyle = lava ? '#190a0a' : '#130c20';
   ctx.fillRect(0, 0, largura, altura);
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffd58b';
+  ctx.fillStyle = lava ? '#ffb08a' : '#ffd58b';
   ctx.font = '800 14px system-ui, sans-serif';
-  ctx.fillText('TOPO', largura / 2, 18);
-  drawArt(ctx, 'banana', '', largura / 2 - 44, 18, 26);
-  drawArt(ctx, 'banana', '', largura / 2 + 44, 18, 26);
+  ctx.fillText(lava ? 'SALVAÇÃO' : 'TOPO', largura / 2, 18);
+  if (!lava) {
+    drawArt(ctx, 'banana', '', largura / 2 - 44, 18, 26);
+    drawArt(ctx, 'banana', '', largura / 2 + 44, 18, 26);
+  }
   ctx.strokeStyle = '#ffd58b44';
   ctx.beginPath();
   ctx.moveTo(0, topo);
   ctx.lineTo(largura, topo);
   ctx.stroke();
+  // A lava cola no último sobrevivente em vez de subir no relógio. Assim ela
+  // está sempre na cola de alguém, e nunca engole quem ainda está na disputa.
+  let nivelLava = 0;
+  if (lava) {
+    const vivos = dyn.corrida.vivos || dyn.players.map((_, i) => i);
+    const alturas = vivos.map(i => base - (trackValue(sim.pista[i], progresso) / META) * (base - topo));
+    const ultimo = alturas.length ? Math.max(...alturas) : base;
+    const voltas = Math.max(1, dyn.corrida.voltas);
+    const andado = (dyn.corrida.volta - 1 + (dyn.corrida.fase === 'correndo' ? progresso : 1)) / voltas;
+    // Um piso que sobe com as voltas, para a lava avançar mesmo se ninguém subir.
+    nivelLava = Math.min(base + 10, Math.min(ultimo + 34, base - andado * (base - topo) * 0.55));
+  }
   for (let i = 0; i < count; i++) {
     const x = colunaW * (i + 0.5);
     const avanco = trackValue(sim.pista[i], progresso) / META;
     const y = base - avanco * (base - topo);
+    const fora = (dyn.corrida?.eliminados || []).includes(i);
+    ctx.globalAlpha = fora ? 0.45 : 1;
     // Cipó.
-    ctx.strokeStyle = '#3a2a4e';
+    ctx.strokeStyle = lava ? '#4a2a22' : '#3a2a4e';
     ctx.lineWidth = Math.max(2, Math.min(6, colunaW * 0.08));
     ctx.beginPath();
     ctx.moveTo(x, base);
@@ -184,9 +215,11 @@ function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
     ctx.moveTo(x, base);
     ctx.lineTo(x, y);
     ctx.stroke();
-    // Macaco.
-    drawFigura(ctx, 'macaco', dyn.players[i].cor || CORES[i % CORES.length], x, y,
-      Math.max(20, Math.min(52, colunaW * 1.1)), tempo + i * 110, progresso >= 1);
+    // Macaco. Quem a lava pegou afunda nela, em vez de ficar boiando acima.
+    const yDesenho = fora ? Math.max(y, nivelLava + 14) : y;
+    drawFigura(ctx, SPRITES[dyn.game] || 'macaco', dyn.players[i].cor || CORES[i % CORES.length],
+      x, yDesenho, Math.max(20, Math.min(52, colunaW * 1.1)), tempo + i * 110, progresso >= 1,
+      Math.max(26, Math.min(64, colunaW * 1.5)));
     if (dyn.me?.lugar === i && dyn.minhaBanana?.restantes === 0) {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#9d8bb5';
@@ -198,7 +231,37 @@ function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
     ctx.fillStyle = '#cbbade';
     ctx.font = `800 ${Math.min(12, colunaW * 0.34)}px system-ui, sans-serif`;
     ctx.fillText(String(dyn.players[i].numero ?? i + 1), x, base + 16);
+    ctx.globalAlpha = 1;
   }
+  // A lava vem por cima de tudo, senão os cipós apareceriam dentro dela.
+  if (lava) {
+    const brilho = ctx.createLinearGradient(0, nivelLava - 26, 0, altura);
+    brilho.addColorStop(0, '#ff6a1a');
+    brilho.addColorStop(0.25, '#e03a0c');
+    brilho.addColorStop(1, '#7c1407');
+    ctx.fillStyle = brilho;
+    ctx.beginPath();
+    ctx.moveTo(0, nivelLava);
+    for (let x = 0; x <= largura; x += 24) {
+      ctx.lineTo(x, nivelLava + Math.sin(x / 70 + Date.now() / 420) * 7);
+    }
+    ctx.lineTo(largura, altura);
+    ctx.lineTo(0, altura);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+// Gerador local, só para as estrelas do fundo não piscarem a cada quadro.
+function rngLocal(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 // ------------------------------------------------------------------ montagem
@@ -247,7 +310,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       const pinta = () => {
         const progresso = legProgress(dyn, offset);
         const tempo = Date.now() - (c.inicio - offset);
-        if (dyn.game === 'corrida') drawRace(ctx, dyn, sim, progresso, tempo);
+        if (dyn.corrida.rumo === 'horizontal') drawRace(ctx, dyn, sim, progresso, tempo);
         else drawClimb(ctx, dyn, sim, progresso, tempo);
         return progresso;
       };

@@ -63,12 +63,22 @@ export const CORES = ['#bd91ff', '#88efdb', '#ff9dd5', '#ffd58b', '#a2b5ff', '#e
 
 export const GAMES = {
   corrida: {
-    nome: 'Corrida de Cavalos', publico: false, decide: false,
+    nome: 'Corrida de Cavalos', publico: false, decide: false, cenario: 'pista', rumo: 'horizontal',
     resumo: 'Cada pessoa recebe um cavalo com número e cor. A corrida tem voltas, e entre elas os jóqueis jogam lama uns nos outros.',
     maxPlayers: 30, minPlayers: 2, defaultSeats: 15,
   },
+  espacial: {
+    nome: 'Corrida Espacial', publico: false, decide: false, cenario: 'espaco', rumo: 'horizontal',
+    resumo: 'Macacos astronautas de jato ligado cruzando o espaço. Entre as voltas, quem está correndo joga meteoro nos outros.',
+    maxPlayers: 30, minPlayers: 2, defaultSeats: 15,
+  },
+  lava: {
+    nome: 'Fuga da Lava', publico: false, decide: false, cenario: 'lava', rumo: 'vertical',
+    resumo: 'A lava sobe atrás de todo mundo. No fim de cada volta, quem estiver mais embaixo é engolido. Entre as voltas, joga-se pedra.',
+    maxPlayers: 30, minPlayers: 4, defaultSeats: 15, eliminaUltimo: true,
+  },
   escalada: {
-    nome: 'Escalada do Macaco', publico: false, decide: false,
+    nome: 'Escalada do Macaco', publico: false, decide: false, cenario: 'cipo', rumo: 'vertical',
     resumo: 'Subida no cipó em voltas. Entre uma volta e outra, quem está subindo joga banana nos outros. Os primeiros no topo levam.',
     maxPlayers: 30, minPlayers: 2, defaultSeats: 15,
   },
@@ -175,7 +185,18 @@ export function simulateLeg(seed, volta, count, partidas, bananas, config = {}) 
   return { pista, fim: posicao, eventos, passos };
 }
 
-// Ordem final: quem está mais à frente ganha. O empate exato é resolvido pela
+// Ordem final da dinâmica. Sem eliminação, vale a posição na pista. Com
+// eliminação, os sobreviventes vêm primeiro e depois os eliminados na ordem
+// inversa: quem a lava pegou por último fica melhor colocado.
+export function ordemFinal(dyn) {
+  const c = dyn.corrida;
+  if (!c) return dyn.players.map((_, i) => i);
+  if (!dyn.config.eliminaUltimo) return ordemPorPosicao(dyn.seed, c.posicao);
+  const vivos = ordemPorPosicao(dyn.seed, c.posicao).filter(i => c.vivos.includes(i));
+  return [...vivos, ...[...c.eliminados].reverse()];
+}
+
+// Ordem por posição: quem está mais à frente ganha. O empate exato é resolvido pela
 // semente, nunca pela ordem em que as pessoas foram sorteadas.
 export function ordemPorPosicao(seed, posicao) {
   const desempate = rng((seed >>> 0) + 104729);
@@ -187,11 +208,13 @@ export function ordemPorPosicao(seed, posicao) {
 
 // Por enquanto toda dinâmica é uma pista por voltas. Se um dia entrar uma que
 // não seja, esta lista deixa de ser igual a GAME_IDS e o resto continua valendo.
-export const PISTAS = ['corrida', 'escalada'];
+export const PISTAS = ['corrida', 'espacial', 'escalada', 'lava'];
 
 // O que cada pista joga. O cavalo leva lama, o macaco leva banana.
 export const ARMAS = {
   corrida: { id: 'lama', nome: 'lama', artigo: 'a', plural: 'lamas', comando: '!lama' },
+  espacial: { id: 'meteoro', nome: 'meteoro', artigo: 'o', plural: 'meteoros', comando: '!meteoro' },
+  lava: { id: 'pedra', nome: 'pedra', artigo: 'a', plural: 'pedras', comando: '!pedra' },
   escalada: { id: 'banana', nome: 'banana', artigo: 'a', plural: 'bananas', comando: '!banana' },
 };
 export const armaDe = (game) => ARMAS[game] || ARMAS.escalada;
@@ -204,6 +227,7 @@ function defaultConfig(game) {
     lanes: GAMES[game]?.defaultSeats || 15, passos: game === 'escalada' ? 200 : 220, cobrancas: 5,
     // Corrida e escalada: voltas, janela de banana entre elas e teto por janela.
     voltas: 3, voltaSegundos: 8, janelaSegundos: 20, bananaMax: 3, bananaEfeito: 0.11,
+    eliminaUltimo: GAMES[game]?.eliminaUltimo === true,
   };
 }
 
@@ -227,8 +251,23 @@ export function settleDynamics(state, now = Date.now()) {
     while (c && guarda++ < 40) {
       // Acabou a volta: abre a janela de banana, ou fecha a dinâmica na última.
       if (c.fase === 'correndo' && now >= c.fim) {
+        // Fuga da lava: no fim de cada volta a lava engole quem está mais atrás.
+        // A conta reparte as eliminações pelas voltas que faltam, para sobrar
+        // exatamente o pódio na última, sem precisar de uma volta por pessoa.
+        if (dyn.config.eliminaUltimo && c.vivos.length > dyn.config.podium) {
+          const faltam = Math.max(1, dyn.config.voltas - c.volta + 1);
+          const quantos = Math.max(0, Math.ceil((c.vivos.length - dyn.config.podium) / faltam));
+          if (quantos > 0) {
+            const porPosicao = [...c.vivos].sort((a, b) => c.posicao[a] - c.posicao[b]);
+            const saindo = porPosicao.slice(0, quantos);
+            c.eliminados.push(...saindo);
+            c.vivos = c.vivos.filter(i => !saindo.includes(i));
+            dyn.log.unshift({ at: now, text: 'A lava pegou: ' +
+              saindo.map(i => dyn.players[i]?.name).join(', ') });
+          }
+        }
         if (c.volta >= dyn.config.voltas) {
-          finishDynamic(dyn, ordemPorPosicao(dyn.seed, c.posicao), now);
+          finishDynamic(dyn, ordemFinal(dyn), now);
           dyn.marcaDeMudanca = now;
           break;
         }
@@ -248,8 +287,10 @@ export function settleDynamics(state, now = Date.now()) {
         c.volta += 1;
         c.partidas = [...c.posicao];
         c.recebidasVolta = [...c.bananas];
-        c.posicao = simulateLeg(dyn.seed, c.volta, dyn.players.length,
+        const andou = simulateLeg(dyn.seed, c.volta, dyn.players.length,
           c.partidas, c.recebidasVolta, dyn.config).fim;
+        // Quem a lava pegou fica parado onde foi engolido.
+        c.posicao = andou.map((p, i) => (c.eliminados.includes(i) ? c.partidas[i] : p));
         c.fase = 'correndo';
         c.inicio = c.fim;
         c.fim = c.inicio + dyn.config.voltaSegundos * 1000;
@@ -288,11 +329,15 @@ function finishDynamic(dyn, ordem, now) {
 export function jogarBanana(dyn, de, alvoNumero, now = Date.now()) {
   const c = dyn.corrida;
   require(c?.fase === 'janela', 'A janela de banana está fechada.');
+  const arma = armaDe(dyn.game);
   const numero = Number(alvoNumero);
   const para = dyn.players.findIndex(p => p.numero === numero);
   require(para >= 0, 'Esse número não está na corrida.');
-  require(para !== de, 'Não dá para jogar banana em você mesmo.');
-  const arma = armaDe(dyn.game);
+  require(para !== de, `Não dá para jogar ${arma.nome} em você mesmo.`);
+  if (c.vivos) {
+    require(c.vivos.includes(de), 'Você já saiu desta dinâmica.');
+    require(c.vivos.includes(para), 'Essa pessoa já saiu da dinâmica.');
+  }
   const teto = dyn.config.bananaMax || 0;
   require(teto === 0 || c.jogadas[de] < teto,
     `Você já jogou ${teto === 1 ? `${arma.artigo} ${arma.nome}` : `as suas ${teto} ${arma.plural}`} desta janela.`);
@@ -314,7 +359,8 @@ export function bananaFromChat(state, chatterId, text, now = Date.now()) {
   const dyn = state.dynamics;
   if (!dyn || dyn.phase !== 'running' || !PISTAS.includes(dyn.game)) return false;
   if (dyn.corrida?.fase !== 'janela') return false;
-  const achado = String(text || '').trim().match(/^!?(?:banana|lama|bosta)\s+#?(\d{1,2})\b/i);
+  const achado = String(text || '').trim()
+    .match(/^!?(?:banana|lama|bosta|meteoro|pedra)\s+#?(\d{1,2})\b/i);
   if (!achado) return false;
   const de = dyn.players.findIndex(p => p.id === chatterId);
   if (de < 0) return false;
@@ -428,6 +474,7 @@ export function dynamicsCommand(state, action, actor, now = Date.now()) {
         dyn.players.map(() => 0), [], dyn.config);
       dyn.corrida = {
         volta: 1, fase: 'correndo',
+        vivos: dyn.players.map((_, i) => i), eliminados: [],
         inicio: now, fim: now + dyn.config.voltaSegundos * 1000,
         posicao: volta.fim, partidas: dyn.players.map(() => 0),
         bananas: dyn.players.map(() => 0), jogadas: dyn.players.map(() => 0),
@@ -450,9 +497,7 @@ export function dynamicsCommand(state, action, actor, now = Date.now()) {
 
   if (tipo === 'encerrar') {
     require(dyn.phase === 'running', 'A dinâmica não está em andamento.');
-    const ordem = dyn.corrida
-      ? ordemPorPosicao(dyn.seed, dyn.corrida.posicao)
-      : dyn.players.map((_, i) => i);
+    const ordem = ordemFinal(dyn);
     finishDynamic(dyn, ordem, now);
     return;
   }
@@ -514,9 +559,12 @@ export function dynamicsSnapshot(state, actor, now = Date.now(), chaveObs = '') 
       naJanela: c.fase === 'janela' ? c.bananas : dyn.players.map(() => 0),
       historico: (c.historico || []).slice(0, 8),
       arma: armaDe(dyn.game),
+      cenario: GAMES[dyn.game].cenario, rumo: GAMES[dyn.game].rumo,
+      vivos: c.vivos || dyn.players.map((_, i) => i),
+      eliminados: c.eliminados || [],
     };
     // O que a pessoa pode fazer na janela, decidido no servidor.
-    if (meuIndice >= 0 && c.fase === 'janela') {
+    if (meuIndice >= 0 && c.fase === 'janela' && (!c.vivos || c.vivos.includes(meuIndice))) {
       const teto = dyn.config.bananaMax || 0;
       view.minhaBanana = {
         fim: c.fim,
@@ -524,7 +572,7 @@ export function dynamicsSnapshot(state, actor, now = Date.now(), chaveObs = '') 
         restantes: teto === 0 ? null : Math.max(0, teto - c.jogadas[meuIndice]),
         alvos: dyn.players
           .map((p, i) => ({ numero: p.numero, name: p.name, cor: p.cor, i }))
-          .filter(a => a.i !== meuIndice)
+          .filter(a => a.i !== meuIndice && (!c.vivos || c.vivos.includes(a.i)))
           .map(({ numero, name, cor }) => ({ numero, name, cor })),
       };
     }

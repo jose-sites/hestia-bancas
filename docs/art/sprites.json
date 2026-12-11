@@ -27,6 +27,19 @@
         8,
         5
       ]
+    },
+    "astronauta": {
+      "arquivo": "astronauta.png",
+      "quadros": 5,
+      "largura": 13,
+      "altura": 24,
+      "fps": 6,
+      "mancha": [
+        3,
+        9,
+        7,
+        5
+      ]
     }
   }
 }

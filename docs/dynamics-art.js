@@ -73,6 +73,18 @@ export const PECAS = {
     <circle cx="50" cy="58" r="2.6" fill="#8a6134"/>
     <circle cx="6" cy="18" r="2.2" fill="#8a6134"/>
   `,
+  // Meteoro: pedra em chamas com rastro. O rastro é o que faz ler como
+  // meteoro e não como pedra solta, mesmo pequeno.
+  meteoro: () => `
+    <path d="M6 58 C16 46 26 36 38 26 L50 38 C40 48 28 54 6 58 Z" fill="#ff8a2b" opacity=".85"/>
+    <path d="M12 54 C20 45 28 38 38 30 L45 37 C36 45 26 50 12 54 Z" fill="#ffd34a"/>
+    <circle cx="46" cy="22" r="15" fill="#5c4030"/>
+    <path d="M38 14 C44 10 52 11 56 16 C50 13 43 13 38 14 Z" fill="#7d5a44"/>
+    <circle cx="41" cy="18" r="3.4" fill="#3d2a1e"/>
+    <circle cx="51" cy="26" r="2.6" fill="#3d2a1e"/>
+    <circle cx="50" cy="16" r="2" fill="#3d2a1e"/>
+    <path d="M31 25 C34 19 40 14 47 12 C40 16 35 20 31 25 Z" fill="#ffb648"/>
+  `,
   // Bola de futebol.
   bola: () => `
     <circle cx="32" cy="32" r="26" fill="#ffffff" stroke="${escuro}" stroke-width="2"/>
@@ -147,8 +159,12 @@ export const PECAS = {
 
 // Ícone de cada dinâmica, para os selos e o cabeçalho.
 export const ICONES = {
-  corrida: 'cavalo', escalada: 'macaco', futebol: 'bola',
-  mina: 'diamante', blackjack: 'espadas', bacara: 'copas',
+  corrida: 'cavalo', escalada: 'macaco', espacial: 'meteoro', lava: 'pedra',
+};
+
+// Qual folha de sprite cada pista usa. A lava reaproveita o macaco.
+export const SPRITES = {
+  corrida: 'cavalo', escalada: 'macaco', espacial: 'astronauta', lava: 'macaco',
 };
 
 export function svgMarkup(peca, cor = '#bd91ff', tamanho = 64) {
@@ -270,13 +286,17 @@ function comMancha(imagem, cor, config) {
 // Desenha o sprite animado centrado em (x, y). Devolve false quando não há
 // folha para esse nome, para quem chamou usar o vetor.
 // `tempo` em milissegundos escolhe o quadro; `parado` trava no primeiro.
-export function drawSprite(ctx, nome, cor, x, y, tamanho, tempo = 0, parado = false) {
+export function drawSprite(ctx, nome, cor, x, y, tamanho, tempo = 0, parado = false, limiteAltura = 0) {
   const config = manifesto?.[nome];
   const imagem = folhas.get(nome);
   if (!config || !imagem || !imagem.complete || !imagem.naturalWidth) return false;
   const quadro = parado ? 0 : Math.floor((tempo / 1000) * config.fps) % config.quadros;
   const origem = config.mancha && cor ? comMancha(imagem, cor, config) : imagem;
-  const escala = tamanho / Math.max(config.largura, config.altura);
+  // A caixa é quadrada, mas um sprite alto e magro, como o astronauta, encheria
+  // a caixa toda na vertical e invadiria a raia de cima. O limite resolve isso
+  // sem precisar de um tamanho diferente para cada folha.
+  let escala = tamanho / Math.max(config.largura, config.altura);
+  if (limiteAltura > 0 && config.altura * escala > limiteAltura) escala = limiteAltura / config.altura;
   const largura = config.largura * escala;
   const altura = config.altura * escala;
   ctx.save();
@@ -290,7 +310,7 @@ export function drawSprite(ctx, nome, cor, x, y, tamanho, tempo = 0, parado = fa
 }
 
 // Desenha o sprite se houver, senão o vetor. É o que as dinâmicas chamam.
-export function drawFigura(ctx, nome, cor, x, y, tamanho, tempo = 0, parado = false) {
-  if (drawSprite(ctx, nome, cor, x, y, tamanho, tempo, parado)) return 'sprite';
+export function drawFigura(ctx, nome, cor, x, y, tamanho, tempo = 0, parado = false, limiteAltura = 0) {
+  if (drawSprite(ctx, nome, cor, x, y, tamanho, tempo, parado, limiteAltura)) return 'sprite';
   return drawArt(ctx, nome, cor, x, y, tamanho) ? 'vetor' : 'nada';
 }

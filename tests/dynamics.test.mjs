@@ -376,3 +376,105 @@ test('as duas pistas sorteiam quinze pessoas por padrão', () => {
     assert.equal(state.dynamics.players.length, 15, game);
   }
 });
+
+// ------------------------------------------------- pistas novas
+
+test('o catálogo tem as quatro pistas, cada uma com a sua arma', () => {
+  assert.deepEqual(GAME_IDS.sort(), ['corrida', 'escalada', 'espacial', 'lava'].sort());
+  assert.equal(armaDe('espacial').nome, 'meteoro');
+  assert.equal(armaDe('lava').nome, 'pedra');
+  assert.equal(armaDe('espacial').comando, '!meteoro');
+  for (const game of GAME_IDS) assert.ok(GAMES[game].cenario, game + ' sem cenário');
+});
+
+test('o chat aceita a arma de cada pista', () => {
+  for (const [game, palavra] of [['espacial', 'meteoro'], ['lava', 'pedra'], ['corrida', 'lama']]) {
+    const state = baseState(12);
+    const now = Date.now();
+    act(state, 'criar', { game, lanes: 8, voltas: 3, bananaMax: 0 }, admin, now);
+    act(state, 'sortear', {}, admin, now);
+    act(state, 'comecar', {}, admin, now);
+    const t = now + state.dynamics.config.voltaSegundos * 1000 + 10;
+    settleDynamics(state, t);
+    assert.equal(state.dynamics.corrida.fase, 'janela', game);
+    // Na lava a primeira volta já elimina gente, então escolhe dois sobreviventes.
+    const vivos = state.dynamics.corrida.vivos;
+    const quem = state.dynamics.players[vivos[0]].id;
+    const alvo = state.dynamics.players[vivos[1]].numero;
+    assert.equal(bananaFromChat(state, quem, `!${palavra} ${alvo} toma`, t), true, game);
+  }
+});
+
+// Roda uma pista inteira, volta por volta, e devolve o estado no fim.
+function correrTudo(game, pessoas, extra = {}) {
+  const state = baseState(pessoas + 6);
+  let t = Date.now();
+  act(state, 'criar', { game, lanes: pessoas, voltas: 3, podium: 3, ...extra }, admin, t);
+  act(state, 'sortear', {}, admin, t);
+  act(state, 'comecar', {}, admin, t);
+  for (let passo = 0; passo < 20 && state.dynamics.phase === 'running'; passo++) {
+    t += 25000;
+    settleDynamics(state, t);
+  }
+  return { state, t };
+}
+
+test('a fuga da lava elimina até sobrar o pódio, repartido pelas voltas', () => {
+  for (const pessoas of [6, 15, 30]) {
+    const { state } = correrTudo('lava', pessoas);
+    const dyn = state.dynamics;
+    assert.equal(dyn.phase, 'done', `lava com ${pessoas} não terminou`);
+    assert.equal(dyn.corrida.vivos.length, 3, `sobraram ${dyn.corrida.vivos.length} com ${pessoas}`);
+    assert.equal(dyn.corrida.eliminados.length, pessoas - 3);
+    assert.equal(new Set(dyn.corrida.eliminados).size, dyn.corrida.eliminados.length,
+      'alguém foi eliminado duas vezes');
+    // O pódio é só de sobrevivente.
+    for (const vencedor of dyn.winners) {
+      const i = dyn.players.findIndex(p => p.name === vencedor.name);
+      assert.ok(dyn.corrida.vivos.includes(i), 'pódio com gente que a lava pegou');
+    }
+  }
+});
+
+test('quem a lava pegou para de andar e não pode mais jogar pedra', () => {
+  const { state } = (() => {
+    const st = baseState(14);
+    let t = Date.now();
+    act(st, 'criar', { game: 'lava', lanes: 8, voltas: 3, podium: 3, bananaMax: 2 }, admin, t);
+    act(st, 'sortear', {}, admin, t);
+    act(st, 'comecar', {}, admin, t);
+    // Fecha a primeira volta: aí já tem gente eliminada.
+    t += st.dynamics.config.voltaSegundos * 1000 + 10;
+    settleDynamics(st, t);
+    return { state: st, t };
+  })();
+  const dyn = state.dynamics;
+  const c = dyn.corrida;
+  assert.ok(c.eliminados.length > 0, 'a primeira volta tinha que eliminar alguém');
+  const morto = dyn.players[c.eliminados[0]];
+  const vivo = dyn.players[c.vivos[0]];
+  const agora = c.inicio + 10;
+  assert.throws(() => act(state, 'banana', { alvo: vivo.numero },
+    { id: morto.id, name: morto.name }, agora), /já saiu desta dinâmica/);
+  assert.throws(() => act(state, 'banana', { alvo: morto.numero },
+    { id: vivo.id, name: vivo.name }, agora), /já saiu da dinâmica/);
+  // Nem aparece como alvo para quem está vivo.
+  const view = dynamicsSnapshot(state, { id: vivo.id, name: vivo.name }, agora);
+  assert.ok(!view.minhaBanana.alvos.some(a => a.numero === morto.numero));
+  // E quem saiu não recebe botão nenhum.
+  assert.equal(dynamicsSnapshot(state, { id: morto.id, name: morto.name }, agora).minhaBanana, undefined);
+  // A posição dele congela.
+  const onde = c.posicao[c.eliminados[0]];
+  settleDynamics(state, c.fim + dyn.config.voltaSegundos * 1000 + 10);
+  assert.equal(state.dynamics.corrida.posicao[c.eliminados[0]], onde, 'o eliminado continuou subindo');
+});
+
+test('as pistas sem eliminação não eliminam ninguém', () => {
+  for (const game of ['corrida', 'espacial', 'escalada']) {
+    const { state } = correrTudo(game, 10);
+    assert.equal(state.dynamics.phase, 'done', game);
+    assert.equal(state.dynamics.corrida.eliminados.length, 0, game + ' eliminou alguém');
+    assert.equal(state.dynamics.corrida.vivos.length, 10, game);
+    assert.equal(state.dynamics.winners.length, 3, game);
+  }
+});
