@@ -1,7 +1,7 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, META, PISTAS, simulateLeg } from './dynamics.js?v=pista-3d-1';
-import { ICONES, SPRITES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=pista-3d-1';
+import { CORES, GAMES, GAME_IDS, META, PISTAS, simulateLeg } from './dynamics.js?v=foto-1';
+import { ICONES, SPRITES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=foto-1';
 
 const iconeDe = (game) => ICONES[game] || 'ficha';
 
@@ -332,6 +332,98 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
   ctx.font = '700 10px system-ui, sans-serif';
   ctx.fillStyle = '#6f5c8a';
   ctx.fillText('pista inteira', pistaX - 10, mapaY + mapaH / 2);
+
+  // Foto da chegada: quando os dois da frente cruzam quase juntos, o resultado
+  // fica preso aqui alguns segundos. A foto é composta, não é um recorte da
+  // pista: recortar pegava meia tela quando os dois estavam em raias distantes,
+  // e assim a distância entre os focinhos é a diferença de tempo de verdade.
+  if (dyn.corrida?.fase === 'foto' && classificacao.length > 1) {
+    // Só entra na foto quem chegou junto. O terceiro pode ter cruzado muito
+    // depois, e aí ele só ocuparia uma linha vazia fora do quadro.
+    const lider = classificacao.find(e => chegada[e.i] >= 0);
+    const perto = (dyn.config?.fotoMargem ?? 0.9) * 2.5;
+    const cruzaram = classificacao.filter(e => chegada[e.i] >= 0);
+    // Os dois da frente entram sempre: foi a diferença entre eles que mandou
+    // tirar a foto. O terceiro só entra se tiver chegado junto também.
+    const nafoto = cruzaram.slice(0, 2).concat(
+      cruzaram.slice(2, 3).filter(e => chegada[e.i] - chegada[cruzaram[0].i] <= perto));
+    if (nafoto.length > 1) {
+      ctx.fillStyle = 'rgba(8,5,16,.86)';
+      ctx.fillRect(0, 0, largura, total);
+
+      const linhaDe = 92;                    // pixels por passo de diferença
+      const caixaW = Math.min(560, largura - 200);
+      const linhaH = 58;
+      const caixaH = nafoto.length * linhaH + 24;
+      const bx = Math.round(largura / 2 - caixaW / 2);
+      const by = Math.round((ceu + pistaH) / 2 - caixaH / 2);
+      const xLinha = bx + caixaW - 86;
+      const t0 = chegada[nafoto[0].i];
+
+      ctx.fillStyle = '#0c0a12';
+      roundRect(ctx, bx, by, caixaW, caixaH, 10);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(bx, by, caixaW, caixaH);
+      ctx.clip();
+      // Linha de chegada da foto.
+      for (let f = 0; f * 10 < caixaH; f++) {
+        ctx.fillStyle = f % 2 ? '#f3eaff' : '#15101f';
+        ctx.fillRect(xLinha, by + f * 10, 9, 10);
+      }
+      nafoto.forEach((e, k) => {
+        const cy = by + 12 + k * linhaH + linhaH / 2;
+        const atraso = (chegada[e.i] - t0) * linhaDe;
+        ctx.fillStyle = k % 2 ? '#ffffff06' : '#ffffff0d';
+        ctx.fillRect(bx, by + 12 + k * linhaH, caixaW, linhaH - 2);
+        ctx.save();
+        ctx.filter = 'grayscale(1) contrast(1.3) brightness(1.15)';
+        // Trava à esquerda: numa diferença absurda o cavalo passaria por cima
+        // do nome. Com a margem de verdade eles ficam todos colados na linha.
+        drawFigura(ctx, SPRITES[dyn.game] || 'cavalo', '#b9b2c4',
+          Math.max(bx + 178, xLinha - 26 - atraso), cy, linhaH * 1.9, 0, true, linhaH * 1.05);
+        ctx.restore();
+        // O número vai em cor: na foto cinza ninguém reconhece o cavalo.
+        ctx.fillStyle = dyn.players[e.i].cor || CORES[e.i % CORES.length];
+        roundRect(ctx, bx + 10, cy - 11, 24, 22, 7);
+        ctx.fillStyle = '#180d26';
+        ctx.textAlign = 'center';
+        ctx.font = '800 13px system-ui, sans-serif';
+        ctx.fillText(String(dyn.players[e.i].numero ?? e.i + 1), bx + 22, cy);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#cbbade';
+        ctx.font = '700 13px system-ui, sans-serif';
+        const nome = dyn.players[e.i].name;
+        ctx.fillText(nome.length > 16 ? nome.slice(0, 15) + '…' : nome, bx + 42, cy);
+      });
+      ctx.restore();
+      // Riscos: a foto da linha é lida numa tira, não numa câmera comum.
+      ctx.fillStyle = 'rgba(0,0,0,.16)';
+      for (let l = 0; l < caixaH; l += 3) ctx.fillRect(bx, by + l, caixaW, 1);
+      ctx.strokeStyle = '#f3eaff';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx - 1, by - 1, caixaW + 2, caixaH + 2);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffd58b';
+      ctx.font = '800 22px system-ui, sans-serif';
+      ctx.fillText('FOTO NA LINHA', largura / 2, by - 26);
+      ctx.fillStyle = '#cbbade';
+      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.fillText('chegada apertada demais para o olho', largura / 2, by - 7);
+
+      const dura = Math.max(1, (dyn.corrida.fim || 0) - (dyn.corrida.inicio || 0));
+      const andado = Math.max(0, Math.min(1, tempo / dura));
+      ctx.fillStyle = '#ffffff22';
+      roundRect(ctx, bx, by + caixaH + 16, caixaW, 6, 3);
+      ctx.fillStyle = '#ffd58b';
+      roundRect(ctx, bx, by + caixaH + 16, Math.max(4, caixaW * andado), 6, 3);
+      ctx.fillStyle = '#9d8bb5';
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.fillText(`resultado em ${Math.max(0, Math.ceil((dura - tempo) / 1000))}s`,
+        largura / 2, by + caixaH + 38);
+    }
+  }
 }
 
 function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
@@ -811,6 +903,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       dyn.phase === 'lobby' ? 'Montando a mesa' : dyn.phase === 'running' ? 'Ao vivo' : 'Encerrada',
       `${dyn.players.length} ${dyn.players.length === 1 ? 'pessoa' : 'pessoas'}`,
       `pódio de ${dyn.config.podium}`,
+      ...(dyn.corrida?.fase === 'foto' ? ['foto na linha'] : []),
       ...(dyn.corrida ? [dyn.corrida.fase === 'janela'
         ? `janela de ${dyn.corrida.arma?.nome || 'banana'} · volta ${dyn.corrida.volta}`
         : `volta ${dyn.corrida.volta}/${dyn.corrida.voltas}`] : []),

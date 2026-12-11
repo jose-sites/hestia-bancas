@@ -245,6 +245,8 @@ function defaultConfig(game) {
     lanes: GAMES[game]?.defaultSeats || 15, passos: game === 'escalada' ? 200 : 220, cobrancas: 5,
     // Corrida e escalada: voltas, janela de banana entre elas e teto por janela.
     voltas: 3, voltaSegundos: 8, janelaSegundos: 20, bananaMax: 3, bananaEfeito: 0.11,
+    // Chegada apertada segura o resultado alguns segundos na foto da linha.
+    fotoSegundos: 6, fotoMargem: 0.9,
     eliminaUltimo: GAMES[game]?.eliminaUltimo === true,
   };
 }
@@ -285,7 +287,25 @@ export function settleDynamics(state, now = Date.now()) {
           }
         }
         if (c.volta >= dyn.config.voltas) {
-          finishDynamic(dyn, ordemFinal(dyn), now);
+          // Chegada apertada: o resultado fica na foto por alguns segundos
+          // antes de sair. Só vale quando os dois da frente cruzaram mesmo a
+          // linha; se o segundo nem chegou, não existe foto para tirar.
+          const ordem = ordemFinal(dyn);
+          const [a, b] = ordem;
+          const margem = dyn.config.fotoMargem ?? 0.9;
+          const segundos = dyn.config.fotoSegundos ?? 6;
+          const apertada = segundos > 0 && b !== undefined &&
+            c.chegada?.[a] >= 0 && c.chegada?.[b] >= 0 &&
+            Math.abs(c.chegada[a] - c.chegada[b]) <= margem;
+          if (apertada) {
+            c.fase = 'foto';
+            c.inicio = c.fim;
+            c.fim = now + segundos * 1000;
+            dyn.log.unshift({ at: now, text: 'Chegada apertada. Foto na linha!' });
+            dyn.marcaDeMudanca = now;
+            continue;
+          }
+          finishDynamic(dyn, ordem, now);
           dyn.marcaDeMudanca = now;
           break;
         }
@@ -298,6 +318,12 @@ export function settleDynamics(state, now = Date.now()) {
           text: `Fim da volta ${c.volta}. Janela de ${armaDe(game).nome} aberta.` });
         dyn.marcaDeMudanca = now;
         continue;
+      }
+      // Revelada a foto, sai o resultado.
+      if (c.fase === 'foto' && now >= c.fim) {
+        finishDynamic(dyn, ordemFinal(dyn), now);
+        dyn.marcaDeMudanca = now;
+        break;
       }
       // Fechou a janela: calcula a volta seguinte já com as bananas dentro.
       if (c.fase === 'janela' && now >= c.fim) {
@@ -560,7 +586,8 @@ export function dynamicsSnapshot(state, actor, now = Date.now(), chaveObs = '') 
     config: { podium: dyn.config.podium, premios: dyn.config.premios || [],
       voltas: dyn.config.voltas, voltaSegundos: dyn.config.voltaSegundos,
       janelaSegundos: dyn.config.janelaSegundos, bananaMax: dyn.config.bananaMax,
-      bananaEfeito: dyn.config.bananaEfeito, passosVolta: dyn.config.passosVolta || 90 },
+      bananaEfeito: dyn.config.bananaEfeito, passosVolta: dyn.config.passosVolta || 90,
+      fotoSegundos: dyn.config.fotoSegundos ?? 6, fotoMargem: dyn.config.fotoMargem ?? 0.9 },
     // A semente tem que ir junto: é com ela que o navegador refaz exatamente a
     // mesma volta que o servidor calculou. Sem ela o desenho é de outra corrida,
     // e a numeração na pista contradiz o pódio. Não vaza nada, porque a posição

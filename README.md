@@ -67,6 +67,21 @@ está mais atrás. As eliminações são repartidas pelas voltas configuradas, e
 pessoas em três voltas não viram quinze voltas. Quem a lava pega para de subir, não pode
 mais jogar pedra e não pode mais ser alvo.
 
+### A tela da corrida
+
+A tela mostra um pedaço da pista e acompanha o pelotão, em vez de espremer a corrida
+inteira na largura do navegador. Quem fica para trás da câmera vira uma setinha com o
+número na borda, e a fita do rodapé mostra a pista inteira com todo mundo marcado.
+
+A ordem é de **quem cruza a linha primeiro**, não de quem está mais à frente: na última
+volta a posição é grampeada no fim da pista e todos os que chegam empatariam nela.
+`simulateLeg` registra o instante fracionado da passagem, por interpolação e sem sorteio,
+para o servidor e o navegador chegarem no mesmo número.
+
+Quando os dois da frente cruzam com menos de `fotoMargem` passos de diferença, o resultado
+fica preso por `fotoSegundos` numa **foto da linha** antes de sair. A foto é composta a
+partir dos instantes de chegada, então a distância entre os focinhos é a diferença real.
+
 A visibilidade de cada dinâmica pode ser trocada no controle. O tamanho do pódio e os prêmios de cada posição (por exemplo `Banca dobrada, 30 reais, 20 reais`) são configurados ao criar.
 
 ### Corrida e escalada por voltas
