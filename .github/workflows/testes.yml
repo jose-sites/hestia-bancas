@@ -1,0 +1,37 @@
+# Roda os testes em cada pull request. Existe por dois motivos.
+#
+# O primeiro é óbvio: ver se quebrou antes de ir ao ar, e não depois.
+#
+# O segundo é o auto-merge do GitHub. Ele só pode ser ligado num pull request
+# que esteja esperando alguma coisa; sem nenhuma verificação obrigatória o
+# GitHub recusa, porque não há o que aguardar. Com esta verificação marcada
+# como obrigatória na proteção da branch, o merge acontece sozinho assim que
+# os testes passam, sem ninguém precisar clicar.
+
+name: Testes
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Rodar os testes
+        run: |
+          estado=0
+          for arquivo in tests/*.mjs; do
+            echo "::group::$arquivo"
+            node "$arquivo" || estado=1
+            echo "::endgroup::"
+          done
+          exit $estado

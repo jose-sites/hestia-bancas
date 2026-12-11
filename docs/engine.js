@@ -19,6 +19,18 @@ export function spinAngle(entries, index, startAngle, elapsed, turns = 5) {
   return startAngle + (Math.PI * 2 * turns + distance) * spinProgress(elapsed);
 }
 export const DEMO_USER = { id: 'demo', name: 'Você', login: 'demo' };
+
+// O horário do servidor chega com o atraso da rede somado, e esse atraso muda
+// a cada resposta. Aceitar cada medição de cara faz a animação saltar para
+// frente e para trás a cada meio segundo, que é a "cravada" que aparece na
+// corrida. A primeira medição entra inteira, uma mudança grande também (o
+// relógio do aparelho mudou), e o resto entra de pouco em pouco.
+export function ajustaRelogio(atual, servidor, agora = Date.now(), passo = 25) {
+  const medido = servidor - agora;
+  if (!Number.isFinite(medido)) return atual ?? 0;
+  if (atual === null || atual === undefined || Math.abs(medido - atual) > 5000) return medido;
+  return atual + Math.max(-passo, Math.min(passo, medido - atual));
+}
 const MAX_PEOPLE = 1500;
 const MAX_PRIZES = 12;
 const MAX_WAITING = 300;
@@ -120,7 +132,14 @@ export function snapshot(raw, actor, now = Date.now()) {
     const entries = storedSpin.stage === 'people'
       ? storedSpin.entries.map(publicPerson)
       : storedSpin.entries.map(({ name, weight }) => ({ name, weight }));
-    spin = { stage: storedSpin.stage, start: storedSpin.start, entries, index: storedSpin.index };
+    // O índice é o resultado. Mandá-lo no começo do giro entrega o vencedor
+    // cinco segundos e meio antes da roleta parar, para quem abrir a resposta
+    // da rede. Quem assiste só recebe quando a roda já parou; a apresentadora
+    // recebe na hora, porque é a tela dela que o OBS captura e é ela que
+    // precisa da animação inteira, com desaceleração, para a transmissão.
+    const parouDeGirar = now >= storedSpin.start + SPIN_MS;
+    spin = { stage: storedSpin.stage, start: storedSpin.start, entries };
+    if (admin || parouDeGirar) spin.index = storedSpin.index;
   }
   if (round?.phase === 'prizeSpin') {
     const stockBeforeSpin = new Map(storedSpin.entries.map(prize => [prize.id, prize.stock]));

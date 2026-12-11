@@ -1,7 +1,7 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=referrals-1';
-import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=foto-1';
-import { mountDynamics } from './dynamics-ui.js?v=foto-1';
+import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=vitrine-1';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=vitrine-1';
+import { mountDynamics } from './dynamics-ui.js?v=vitrine-1';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -20,7 +20,7 @@ const canvas = $('disc');
 const context = canvas.getContext('2d');
 const TAU = 2 * Math.PI;
 let data;
-let offset = 0;
+let offset = null;
 let panelVersion;
 let panelCategory = 'rodada';
 let windowError;
@@ -37,6 +37,7 @@ let sound = !demo && obs && new URLSearchParams(location.search).get('som') === 
 let toastTimer;
 let currentRoute;
 let wheelRevealUntil = 0;
+let giroLivre = '';
 let revealSpinKey;
 let historyQuery = '';
 let historyLimit = 20;
@@ -109,7 +110,7 @@ async function call(path, action) {
 }
 
 function update(next) {
-  offset = next.serverTime - Date.now();
+  offset = ajustaRelogio(offset, next.serverTime);
   data = next;
   windowError = '';
   clearTimeout(revealTimer);
@@ -229,7 +230,7 @@ async function logout() {
 }
 
 function time(end) {
-  const seconds = Math.max(0, Math.ceil((end - Date.now() - offset) / 1000));
+  const seconds = Math.max(0, Math.ceil((end - Date.now() - (offset || 0)) / 1000));
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
@@ -359,11 +360,37 @@ function wheel(segments, spin) {
   }
   const hasTarget = Number.isInteger(spin.index) && spin.index >= 0 && spin.index < entries.length;
   const clock = Date.now();
-  const elapsed = clock - (spin.start - offset);
+  const elapsed = clock - (spin.start - (offset || 0));
   const playSpin = hasTarget && (elapsed < SPIN_MS || obs && elapsed < 12000);
   const starting = Number(canvas.dataset.angle) || .22;
   const startClock = playSpin ? clock : clock - SPIN_MS;
   const animateWheel = obs || !reduced.matches;
+  if (!hasTarget) giroLivre = String(spin.start);
+
+  // Quem assiste só recebe o resultado quando a roda já parou, então até aqui
+  // ela girava solta. Sem este trecho a chegada do índice teleporta a roda
+  // para o vencedor num quadro só; com ele a roda encosta no lugar.
+  if (hasTarget && !playSpin && animateWheel && giroLivre === String(spin.start)) {
+    giroLivre = '';
+    const comeco = Date.now();
+    let volta = ((target - starting) % TAU + TAU) % TAU;
+    // Distância curta demais vira um tranco seco: dá uma volta inteira antes.
+    if (volta < 1.2) volta += TAU;
+    const duracao = Math.round(Math.min(1300, Math.max(620, volta / 0.0042)));
+    wheelRevealUntil = comeco + duracao;
+    revealSpinKey = String(spin.start);
+    setTimeout(() => { if (revealSpinKey === String(spin.start)) renderStage(); }, duracao + 50);
+    const encosta = () => {
+      const t = Math.min(1, (Date.now() - comeco) / duracao);
+      const suave = 1 - (1 - t) ** 2;
+      const visivel = starting + volta * suave;
+      canvas.style.transform = `rotate(${visivel}rad)`;
+      canvas.dataset.angle = String(((visivel % TAU) + TAU) % TAU);
+      if (t < 1) wheelFrame = requestAnimationFrame(encosta);
+    };
+    encosta();
+    return true;
+  }
   if (playSpin && animateWheel) {
     wheelRevealUntil = startClock + SPIN_MS;
     revealSpinKey = String(spin.start);
