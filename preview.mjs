@@ -14,16 +14,22 @@ const assets = new Map([
   ['/referrals.js', 'text/javascript'], ['/dynamics.js', 'text/javascript'],
   ['/dynamics-ui.js', 'text/javascript'], ['/dynamics-art.js', 'text/javascript'],
   ['/logo.png', 'image/png'], ['/obs-banner.png', 'image/png'],
+  ['/art/sprites.json', 'application/json'],
 ]);
+// Folhas de sprite entram sem precisar listar uma por uma.
+const spritePattern = /^\/art\/[\w.-]+\.(png|webp)$/;
 const port = Number(process.env.GIRO_PORT || 4173);
 createServer((req, res) => {
   if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405, { Allow: 'GET, HEAD' }).end();
   const path = (req.url || '').split('?')[0];
   const asset = path === '/' ? '/index.html' : path;
-  const exists = assets.has(asset);
+  const sprite = spritePattern.test(asset);
+  const exists = assets.has(asset) || sprite;
   const selected = exists ? asset : '/404.html';
   res.writeHead(exists ? 200 : 404, {
-    'Content-Type': assets.get(selected) + '; charset=utf-8',
+    'Content-Type': sprite
+      ? (asset.endsWith('.webp') ? 'image/webp' : 'image/png')
+      : assets.get(selected) + '; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
   });

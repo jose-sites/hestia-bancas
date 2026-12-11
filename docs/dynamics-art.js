@@ -171,3 +171,97 @@ export function drawArt(ctx, peca, cor, x, y, tamanho) {
 export function preloadArt(pecas, cores = ['#bd91ff']) {
   for (const peca of pecas) for (const cor of cores) svgImage(peca, cor);
 }
+
+// --------------------------------------------------------------- sprites
+// A corrida e a escalada preferem uma folha de sprite, quando existir em
+// docs/art/. Sem folha, caem no desenho vetorial acima sem reclamar.
+
+let manifesto = null;        // null = ainda não procurei; {} = procurei e não achei
+let carregando = null;
+const folhas = new Map();
+
+export function spritesProntos() {
+  return manifesto !== null;
+}
+
+// Lê docs/art/sprites.json uma única vez. Falha é silenciosa, de propósito:
+// a pasta vazia é um estado normal, não um erro.
+export function loadSprites() {
+  if (manifesto !== null) return Promise.resolve(manifesto);
+  if (carregando) return carregando;
+  carregando = fetch('./art/sprites.json', { cache: 'no-cache' })
+    .then(resposta => (resposta.ok ? resposta.json() : null))
+    .then(dados => {
+      manifesto = {};
+      for (const [nome, config] of Object.entries(dados?.sprites || {})) {
+        if (!config || !config.arquivo || !config.quadros || !config.largura || !config.altura) continue;
+        manifesto[nome] = {
+          quadros: Math.max(1, Math.floor(config.quadros)),
+          largura: Math.max(1, Math.floor(config.largura)),
+          altura: Math.max(1, Math.floor(config.altura)),
+          fps: Math.max(1, Number(config.fps) || 12),
+          linha: Math.max(0, Math.floor(config.linha || 0)),
+          espelhar: config.espelhar === true,
+          tingir: config.tingir === true,
+          arquivo: String(config.arquivo),
+        };
+        const imagem = new Image();
+        imagem.src = './art/' + manifesto[nome].arquivo;
+        folhas.set(nome, imagem);
+      }
+      return manifesto;
+    })
+    .catch(() => {
+      manifesto = {};
+      return manifesto;
+    });
+  return carregando;
+}
+
+// Pinta o quadro com a cor do participante, para pista colorida.
+const cacheTingido = new Map();
+function tingir(imagem, cor) {
+  const chave = imagem.src + ':' + cor;
+  if (cacheTingido.has(chave)) return cacheTingido.get(chave);
+  if (!imagem.complete || !imagem.naturalWidth) return imagem;
+  const tela = document.createElement('canvas');
+  tela.width = imagem.naturalWidth;
+  tela.height = imagem.naturalHeight;
+  const ctx = tela.getContext('2d');
+  ctx.drawImage(imagem, 0, 0);
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.fillStyle = cor;
+  ctx.globalAlpha = 0.55;
+  ctx.fillRect(0, 0, tela.width, tela.height);
+  cacheTingido.set(chave, tela);
+  if (cacheTingido.size > 64) cacheTingido.delete(cacheTingido.keys().next().value);
+  return tela;
+}
+
+// Desenha o sprite animado centrado em (x, y). Devolve false quando não há
+// folha para esse nome, para quem chamou usar o vetor.
+// `tempo` em milissegundos escolhe o quadro; `parado` trava no primeiro.
+export function drawSprite(ctx, nome, cor, x, y, tamanho, tempo = 0, parado = false) {
+  const config = manifesto?.[nome];
+  const imagem = folhas.get(nome);
+  if (!config || !imagem || !imagem.complete || !imagem.naturalWidth) return false;
+  const quadro = parado ? 0 : Math.floor((tempo / 1000) * config.fps) % config.quadros;
+  const origem = config.tingir && cor ? tingir(imagem, cor) : imagem;
+  const escala = tamanho / Math.max(config.largura, config.altura);
+  const largura = config.largura * escala;
+  const altura = config.altura * escala;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false; // pixel art não pode ficar borrada
+  ctx.translate(x, y);
+  if (config.espelhar) ctx.scale(-1, 1);
+  ctx.drawImage(origem, quadro * config.largura, config.linha * config.altura,
+    config.largura, config.altura, -largura / 2, -altura / 2, largura, altura);
+  ctx.restore();
+  return true;
+}
+
+// Desenha o sprite se houver, senão o vetor. É o que as dinâmicas chamam.
+export function drawFigura(ctx, nome, cor, x, y, tamanho, tempo = 0, parado = false) {
+  if (drawSprite(ctx, nome, cor, x, y, tamanho, tempo, parado)) return 'sprite';
+  return drawArt(ctx, nome, cor, x, y, tamanho) ? 'vetor' : 'nada';
+}

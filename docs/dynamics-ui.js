@@ -1,7 +1,7 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, cardFace, seatLayout, simulate } from './dynamics.js?v=dinamicas-3';
-import { ICONES, drawArt, preloadArt, svgEl } from './dynamics-art.js?v=dinamicas-3';
+import { CORES, GAMES, GAME_IDS, cardFace, seatLayout, simulate } from './dynamics.js?v=sprites-1';
+import { ICONES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=sprites-1';
 
 const NAIPE = { '♠': 'espadas', '♥': 'copas', '♦': 'ouros', '♣': 'paus' };
 const iconeDe = (game) => ICONES[game] || 'ficha';
@@ -90,7 +90,7 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.fill();
 }
 
-function drawRace(ctx, dyn, sim, progresso) {
+function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
   const count = dyn.players.length;
   const altura = Math.max(22, Math.min(34, 620 / count));
   const largura = 1000;
@@ -142,7 +142,8 @@ function drawRace(ctx, dyn, sim, progresso) {
     const x = pistaX + 4 + avanco * (pistaW - 10);
     ctx.fillStyle = (dyn.players[i].cor || CORES[i % CORES.length]) + '33';
     roundRect(ctx, pistaX + 4, centro - 4, Math.max(0, x - pistaX - 4), 8, 4);
-    drawArt(ctx, 'cavalo', dyn.players[i].cor || CORES[i % CORES.length], x, centro, altura * 1.5);
+    drawFigura(ctx, 'cavalo', dyn.players[i].cor || CORES[i % CORES.length], x, centro,
+      altura * 1.5, tempo + i * 90, progresso >= 1);
     // Colocação ao vivo.
     ctx.textAlign = 'left';
     ctx.fillStyle = lugar.get(i) <= dyn.config.podium ? '#ffd58b' : '#6f5c8a';
@@ -151,7 +152,7 @@ function drawRace(ctx, dyn, sim, progresso) {
   }
 }
 
-function drawClimb(ctx, dyn, sim, progresso) {
+function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
   const count = dyn.players.length;
   const largura = 1000;
   const altura = 560;
@@ -194,7 +195,8 @@ function drawClimb(ctx, dyn, sim, progresso) {
     ctx.lineTo(x, y);
     ctx.stroke();
     // Macaco.
-    drawArt(ctx, 'macaco', dyn.players[i].cor || CORES[i % CORES.length], x, y, Math.max(18, Math.min(38, colunaW * 0.95)));
+    drawFigura(ctx, 'macaco', dyn.players[i].cor || CORES[i % CORES.length], x, y,
+      Math.max(18, Math.min(38, colunaW * 0.95)), tempo + i * 110, progresso >= 1);
     // Número embaixo.
     ctx.fillStyle = '#cbbade';
     ctx.font = `800 ${Math.min(12, colunaW * 0.34)}px system-ui, sans-serif`;
@@ -234,8 +236,9 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
         const sim = getSim(dyn);
         const desenha = () => {
           const progresso = simProgress(dyn, offset);
-          if (dyn.game === 'corrida') drawRace(ctx, dyn, sim, progresso);
-          else drawClimb(ctx, dyn, sim, progresso);
+          const tempo = Date.now() - (dyn.startedAt - offset);
+          if (dyn.game === 'corrida') drawRace(ctx, dyn, sim, progresso, tempo);
+          else drawClimb(ctx, dyn, sim, progresso, tempo);
           if (progresso < 1) frame = requestAnimationFrame(desenha);
           else frame = 0;
         };
@@ -246,8 +249,9 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
           const sim = getSim(dyn);
           const desenha = () => {
             const progresso = simProgress(dyn, offset);
-            if (dyn.game === 'corrida') drawRace(ctx, dyn, sim, progresso);
-            else drawClimb(ctx, dyn, sim, progresso);
+            const tempo = Date.now() - (dyn.startedAt - offset);
+            if (dyn.game === 'corrida') drawRace(ctx, dyn, sim, progresso, tempo);
+            else drawClimb(ctx, dyn, sim, progresso, tempo);
             if (progresso < 1) frame = requestAnimationFrame(desenha);
             else frame = 0;
           };
@@ -708,6 +712,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
   // ---------------------------------------------------------- entrada
   function render(data, route, obs) {
     const ativo = route === 'dinamicas';
+    if (ativo) loadSprites();
     if (!ativo) {
       stopAnimation();
       return;
