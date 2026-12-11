@@ -189,3 +189,17 @@ test('chave com espaço ou gigante é recusada antes de ser guardada', () => {
   assert.throws(() => salvarChaves(state, ['com espaço']), /Chave 1/);
   assert.throws(() => salvarChaves(state, ['ok', 'x'.repeat(401)]), /Chave 2/);
 });
+
+test('o padrão é a Groq, com Q, e não a Grok da xAI', async () => {
+  // Nomes quase iguais, empresas diferentes. Este teste existe para o padrão
+  // não escorregar de volta para o endereço errado numa edição distraída.
+  const state = { iaChaves: ['k'], ia: iaVazia() };
+  let endereco;
+  const buscar = async (url) => {
+    endereco = url;
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'ok' } }] }), headers: new Map() };
+  };
+  await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
+  assert.equal(endereco, 'https://api.groq.com/openai/v1/chat/completions');
+  assert.equal(endereco.includes('x.ai'), false);
+});

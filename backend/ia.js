@@ -17,11 +17,16 @@
 
 export const IA_VERSION = 1;
 
-// Endpoint no formato da OpenAI, que a xAI (Grok) e a maioria das outras
-// seguem. Trocar de provedor é trocar esta linha e o modelo no painel.
+// Endereço no formato da OpenAI, que quase todo provedor segue hoje. Trocar
+// de provedor é trocar estas duas linhas, ou os dois campos no painel.
+//
+// O padrão é a Groq, com Q — a empresa de inferência rápida, que tem plano
+// gratuito. Não confundir com a Grok, com K, que é a da xAI. São empresas
+// diferentes e endereços diferentes, e os nomes quase iguais já confundiram
+// muita gente.
 export const IA_PADRAO = {
-  endpoint: 'https://api.x.ai/v1/chat/completions',
-  modelo: 'grok-3-mini',
+  endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+  modelo: 'llama-3.3-70b-versatile',
   maxTokens: 400,
   temperatura: 0.7,
   tempoLimite: 12000,
