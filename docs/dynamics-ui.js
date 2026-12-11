@@ -738,8 +738,6 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
     if (dyn?.serverTime) offset = dyn.serverTime - Date.now();
     const visivel = dyn && dyn.visivel !== false && ['lobby', 'running', 'done'].includes(dyn.phase);
     $('dyn-head').hidden = obs;
-    const aviso = $('dyn-producao');
-    if (aviso) aviso.hidden = !(emProducao && admin) || obs;
     $('dyn-empty').hidden = Boolean(visivel);
     if (!visivel) {
       stopAnimation();

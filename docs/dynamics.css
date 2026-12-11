@@ -185,7 +185,3 @@
   .dyn-badge.live::before { box-shadow: none; }
 }
 
-.dyn-producao { margin: 0; padding: .6rem .85rem; border: 1px dashed var(--gold); border-radius: 12px;
-  background: #2a1f12; color: #ffe9bd; font-size: .88rem; }
-.dyn-producao code { background: #00000055; border-radius: 4px; padding: .05rem .3rem; font-size: .85em; }
-.obs .dyn-producao { display: none !important; }

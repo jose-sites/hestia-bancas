@@ -1,5 +1,5 @@
 {
-  "_leia": "Cada entrada aponta para uma folha de sprite em docs/art/. Enquanto a entrada não existir ou o arquivo faltar, a dinâmica usa o desenho vetorial de reserva. Veja docs/art/README.md.",
+  "_leia": "Cada entrada aponta para uma folha de sprite em docs/art/. Enquanto a entrada não existir ou o arquivo faltar, a dinâmica usa o desenho vetorial de reserva. mancha é [x, y, largura, altura] em pixels do quadro: a parte que recebe a cor do participante, como a manta do cavalo e a camisa do macaco. Veja docs/art/README.md.",
   "sprites": {
     "cavalo": {
       "arquivo": "cavalo.png",
@@ -8,7 +8,12 @@
       "altura": 66,
       "fps": 12,
       "espelhar": true,
-      "tingir": true
+      "mancha": [
+        41,
+        32,
+        17,
+        9
+      ]
     },
     "macaco": {
       "arquivo": "macaco.png",
@@ -16,7 +21,12 @@
       "largura": 17,
       "altura": 20,
       "fps": 8,
-      "tingir": true
+      "mancha": [
+        5,
+        9,
+        8,
+        5
+      ]
     }
   }
 }

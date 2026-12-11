@@ -202,7 +202,8 @@ export function loadSprites() {
           fps: Math.max(1, Number(config.fps) || 12),
           linha: Math.max(0, Math.floor(config.linha || 0)),
           espelhar: config.espelhar === true,
-          tingir: config.tingir === true,
+          mancha: Array.isArray(config.mancha) && config.mancha.length === 4
+            ? config.mancha.map(n => Math.round(Number(n) || 0)) : null,
           arquivo: String(config.arquivo),
         };
         const imagem = new Image();
@@ -218,9 +219,12 @@ export function loadSprites() {
   return carregando;
 }
 
-// Pinta o quadro com a cor do participante, para pista colorida.
+// Pinta só um pedaço do sprite com a cor do participante: a manta nas costas
+// do cavalo, a camisa no peito do macaco. O bicho inteiro colorido ficava
+// artificial, e a mancha pequena identifica a pessoa sem estragar o desenho.
+// A área vem do manifesto em pixels do quadro: mancha: [x, y, largura, altura].
 const cacheTingido = new Map();
-function tingir(imagem, cor) {
+function comMancha(imagem, cor, config) {
   const chave = imagem.src + ':' + cor;
   if (cacheTingido.has(chave)) return cacheTingido.get(chave);
   if (!imagem.complete || !imagem.naturalWidth) return imagem;
@@ -229,13 +233,15 @@ function tingir(imagem, cor) {
   tela.height = imagem.naturalHeight;
   const ctx = tela.getContext('2d');
   ctx.drawImage(imagem, 0, 0);
-  ctx.globalCompositeOperation = 'color';
+  const [mx, my, ml, ma] = config.mancha;
+  // source-atop recorta a tinta no contorno do bicho, então a mancha não
+  // vaza para fora do desenho nem aparece no fundo transparente.
+  ctx.globalCompositeOperation = 'source-atop';
   ctx.fillStyle = cor;
-  ctx.fillRect(0, 0, tela.width, tela.height);
-  // 'color' pinta o retângulo inteiro, inclusive onde não há desenho.
-  // O recorte devolve a transparência original.
-  ctx.globalCompositeOperation = 'destination-in';
-  ctx.drawImage(imagem, 0, 0);
+  ctx.globalAlpha = 0.95;
+  for (let quadro = 0; quadro < config.quadros; quadro++) {
+    ctx.fillRect(quadro * config.largura + mx, config.linha * config.altura + my, ml, ma);
+  }
   cacheTingido.set(chave, tela);
   if (cacheTingido.size > 64) cacheTingido.delete(cacheTingido.keys().next().value);
   return tela;
@@ -249,7 +255,7 @@ export function drawSprite(ctx, nome, cor, x, y, tamanho, tempo = 0, parado = fa
   const imagem = folhas.get(nome);
   if (!config || !imagem || !imagem.complete || !imagem.naturalWidth) return false;
   const quadro = parado ? 0 : Math.floor((tempo / 1000) * config.fps) % config.quadros;
-  const origem = config.tingir && cor ? tingir(imagem, cor) : imagem;
+  const origem = config.mancha && cor ? comMancha(imagem, cor, config) : imagem;
   const escala = tamanho / Math.max(config.largura, config.altura);
   const largura = config.largura * escala;
   const altura = config.altura * escala;

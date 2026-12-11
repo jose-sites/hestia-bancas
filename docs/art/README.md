@@ -62,3 +62,11 @@ ajusto o código para ele.
   *Monkey on Mars* de Dan Norder, licença **CC0**. A folha original era 164 × 120, com
   vários macacos de traje espacial e um fundo em amarelo-chave; aqui só entraram os quatro
   macacos marrons, já centralizados numa célula de tamanho igual e com o fundo apagado.
+
+## A mancha de cor
+
+O participante não colore o bicho inteiro: colore só um pedaço, como a manta nas costas do
+cavalo e a camisa no peito do macaco. A área é o campo `mancha` do manifesto, em pixels do
+quadro, na ordem `[x, y, largura, altura]`. A tinta é recortada no contorno do desenho, então
+não vaza para o fundo nem para fora do bicho. Para achar a área, abra o PNG num editor,
+olhe as coordenadas dentro de **um** quadro e use esses números.
