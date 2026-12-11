@@ -369,15 +369,17 @@ export class Giro {
       sql.exec('INSERT INTO session_marks (id, expires) VALUES (?, ?)', key, now + 600000);
       const confirmed = confirmFromChat(state, chatterId, channelId, sentAt, ownerId, now);
       const captured = captureEmailFromChat(state, chatterId, channelId, text, ownerId, now);
-      // "!banana 7" no chat vale o mesmo que o botão do site.
-      settleDynamics(state, now);
+      // "!banana 7" no chat vale o mesmo que o botão do site. O resultado do
+      // settle conta para gravar: ele pode ter fechado uma volta ou eliminado
+      // alguém, e essa mudança se perdia quando a mensagem não fazia mais nada.
+      const avancou = settleDynamics(state, now);
       const banana = bananaFromChat(state, chatterId, text, now);
       if (state.chatStatus === 'enabled' && state.referralsEnabled !== false &&
           viewer?.id === chatterId && validReferral(viewer, referrer)) {
         sql.exec('INSERT OR IGNORE INTO referrals (viewer_id, viewer_login, viewer_name, referrer_id, referrer_login, referrer_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
           viewer.id, viewer.login.toLowerCase(), viewer.name, referrer.id, referrer.login.toLowerCase(), referrer.name, now);
       }
-      if (confirmed || captured || banana) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
+      if (confirmed || captured || banana || avancou) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
       return json({ ok: true, confirmed, captured, banana });
     }
     // Ações das dinâmicas usam o prefixo dyn: e vão para o motor próprio.

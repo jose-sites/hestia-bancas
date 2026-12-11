@@ -1,7 +1,7 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=parede-1';
-import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=parede-1';
-import { mountDynamics } from './dynamics-ui.js?v=parede-1';
+import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=roleta-1';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=roleta-1';
+import { mountDynamics } from './dynamics-ui.js?v=roleta-1';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -37,6 +37,7 @@ let sound = !demo && obs && new URLSearchParams(location.search).get('som') === 
 let toastTimer;
 let currentRoute;
 let wheelRevealUntil = 0;
+let giroLivre = '';
 let revealSpinKey;
 let historyQuery = '';
 let historyLimit = 20;
@@ -364,6 +365,32 @@ function wheel(segments, spin) {
   const starting = Number(canvas.dataset.angle) || .22;
   const startClock = playSpin ? clock : clock - SPIN_MS;
   const animateWheel = obs || !reduced.matches;
+  if (!hasTarget) giroLivre = String(spin.start);
+
+  // Quem assiste só recebe o resultado quando a roda já parou, então até aqui
+  // ela girava solta. Sem este trecho a chegada do índice teleporta a roda
+  // para o vencedor num quadro só; com ele a roda encosta no lugar.
+  if (hasTarget && !playSpin && animateWheel && giroLivre === String(spin.start)) {
+    giroLivre = '';
+    const comeco = Date.now();
+    let volta = ((target - starting) % TAU + TAU) % TAU;
+    // Distância curta demais vira um tranco seco: dá uma volta inteira antes.
+    if (volta < 1.2) volta += TAU;
+    const duracao = Math.round(Math.min(1300, Math.max(620, volta / 0.0042)));
+    wheelRevealUntil = comeco + duracao;
+    revealSpinKey = String(spin.start);
+    setTimeout(() => { if (revealSpinKey === String(spin.start)) renderStage(); }, duracao + 50);
+    const encosta = () => {
+      const t = Math.min(1, (Date.now() - comeco) / duracao);
+      const suave = 1 - (1 - t) ** 2;
+      const visivel = starting + volta * suave;
+      canvas.style.transform = `rotate(${visivel}rad)`;
+      canvas.dataset.angle = String(((visivel % TAU) + TAU) % TAU);
+      if (t < 1) wheelFrame = requestAnimationFrame(encosta);
+    };
+    encosta();
+    return true;
+  }
   if (playSpin && animateWheel) {
     wheelRevealUntil = startClock + SPIN_MS;
     revealSpinKey = String(spin.start);

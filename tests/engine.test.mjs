@@ -122,7 +122,9 @@ test('todos os aprovados ficam na roleta e os segmentos não mudam no fim do gir
   assert.equal(during.round.roster.length, 32);
   assert.equal(during.round.spin.entries.length, 32);
   assert.deepEqual(during.round.spin.entries, after.round.spin.entries);
-  assert.equal(during.round.spin.index, after.round.spin.index);
+  // Durante o giro quem assiste não recebe o índice: ele é o resultado.
+  assert.equal(during.round.spin.index, undefined);
+  assert.equal(snapshot(state, admin, now + 100).round.spin.index, state.round.spin.index);
   assert.equal(after.round.spin.entries[after.round.spin.index].name, state.round.winner.name);
 });
 
@@ -332,4 +334,58 @@ test('a suavização converge para a medição quando ela para de variar', () =>
   let offset = ajustaRelogio(null, 10_000, 9_000);
   for (let i = 0; i < 100; i++) offset = ajustaRelogio(offset, 10_500, 9_000);
   assert.equal(offset, 1500);
+});
+
+test('a roleta não entrega o vencedor antes de parar de girar', () => {
+  const state = emptyState();
+  const admin = { id: 'a1', login: 'hestiafps_', admin: true };
+  const gente = { id: 'v2', name: 'Pessoa 2' };
+  command(state, { type: 'addPrize', name: 'Brinde', stock: 3, weight: 1 }, admin);
+  command(state, { type: 'open', name: 'Rodada', minutes: 10, claimSeconds: 30, cooldown: 0 }, admin);
+  for (const p of [{ id: 'v1', name: 'Pessoa 1' }, gente, { id: 'v3', name: 'Pessoa 3' }]) {
+    command(state, { type: 'join' }, p);
+    command(state, { type: 'approvePerson', id: p.id }, admin);
+  }
+  const t = Date.now();
+  command(state, { type: 'close' }, admin, t);
+  command(state, { type: 'spinPeople' }, admin, t);
+
+  const girando = snapshot(state, gente, t + 1000);
+  assert.equal(girando.round.phase, 'peopleSpin');
+  // Sem o índice não dá para saber em quem a roda vai parar.
+  assert.equal(girando.round.spin.index, undefined);
+  assert.equal(girando.round.winner, null);
+  assert.equal(girando.round.result, null);
+  assert.equal(girando.history.length, 0);
+
+  // A apresentadora recebe na hora: é a tela dela que o OBS captura.
+  assert.equal(typeof snapshot(state, admin, t + 1000).round.spin.index, 'number');
+  // Parou de girar: aí sim o resultado sai para todo mundo.
+  const parada = snapshot(state, gente, t + SPIN_MS + 10);
+  assert.equal(typeof parada.round.spin.index, 'number');
+  assert.equal(parada.round.spin.index, snapshot(state, admin, t).round.spin.index);
+});
+
+test('o giro do prêmio também não vaza qual prêmio saiu', () => {
+  const state = emptyState();
+  const admin = { id: 'a1', login: 'hestiafps_', admin: true };
+  const gente = { id: 'v1', name: 'Pessoa 1' };
+  for (const nome of ['Brinde A', 'Brinde B', 'Brinde C']) {
+    command(state, { type: 'addPrize', name: nome, stock: 2, weight: 1 }, admin);
+  }
+  command(state, { type: 'open', name: 'Rodada', minutes: 10, claimSeconds: 30, cooldown: 0 }, admin);
+  command(state, { type: 'join' }, gente);
+  command(state, { type: 'approvePerson', id: gente.id }, admin);
+  const t = Date.now();
+  command(state, { type: 'close' }, admin, t);
+  command(state, { type: 'spinPeople' }, admin, t);
+  command(state, { type: 'claim' }, gente, t + SPIN_MS + 1);
+  command(state, { type: 'spinPrize' }, admin, t + SPIN_MS + 2);
+
+  const girando = snapshot(state, gente, t + SPIN_MS + 1000);
+  assert.equal(girando.round.phase, 'prizeSpin');
+  assert.equal(girando.round.spin.index, undefined);
+  assert.equal(girando.round.result, null);
+  assert.equal(girando.history.length, 0);
+  assert.equal(typeof snapshot(state, gente, t + SPIN_MS * 2 + 10).round.spin.index, 'number');
 });

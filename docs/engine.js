@@ -132,7 +132,14 @@ export function snapshot(raw, actor, now = Date.now()) {
     const entries = storedSpin.stage === 'people'
       ? storedSpin.entries.map(publicPerson)
       : storedSpin.entries.map(({ name, weight }) => ({ name, weight }));
-    spin = { stage: storedSpin.stage, start: storedSpin.start, entries, index: storedSpin.index };
+    // O índice é o resultado. Mandá-lo no começo do giro entrega o vencedor
+    // cinco segundos e meio antes da roleta parar, para quem abrir a resposta
+    // da rede. Quem assiste só recebe quando a roda já parou; a apresentadora
+    // recebe na hora, porque é a tela dela que o OBS captura e é ela que
+    // precisa da animação inteira, com desaceleração, para a transmissão.
+    const parouDeGirar = now >= storedSpin.start + SPIN_MS;
+    spin = { stage: storedSpin.stage, start: storedSpin.start, entries };
+    if (admin || parouDeGirar) spin.index = storedSpin.index;
   }
   if (round?.phase === 'prizeSpin') {
     const stockBeforeSpin = new Map(storedSpin.entries.map(prize => [prize.id, prize.stock]));
