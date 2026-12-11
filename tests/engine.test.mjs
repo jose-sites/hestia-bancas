@@ -255,7 +255,9 @@ test('só vencedor ou admin salva e-mail; público e OBS não recebem contato', 
   now += SPIN_MS + 1;
   const id = state.history[0].id;
   assert.throws(() => act(state, 'saveContact', users[1], now, { id, email: 'intruso@gmail.com' }), /conta/);
-  assert.throws(() => act(state, 'deliver', admin, now, { id }), /e-mail/);
+  // O e-mail é opcional: a entrega pode ser marcada sem endereço salvo.
+  act(state, 'deliver', admin, now, { id });
+  act(state, 'reopenDelivery', admin, now, { id });
   act(state, 'saveContact', users[0], now, { id, email: 'vini@icloud.com' });
   assert.equal(snapshot(state, admin, now).history[0].contactEmail, 'vini@icloud.com');
   assert.equal(snapshot(state, users[0], now).myDeliveries[0].contactProvider, 'iCloud');

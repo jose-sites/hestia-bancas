@@ -1,12 +1,15 @@
 import { API_URL } from './config.js';
 import { COLORS, DEMO_USER, SPIN_MS, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=referrals-1';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=dinamicas-1';
+import { mountDynamics } from './dynamics-ui.js?v=dinamicas-1';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
 const params = new URLSearchParams(location.search);
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-const demo = !api && local && params.get('demo') === '1';
+const demo = local && params.get('demo') === '1';
 const obs = params.get('obs') === '1';
+const chaveObs = (params.get('chave') || '').slice(0, 64);
 const demoKey = 'hestia-bancas-demo-v1';
 const demoProfileKey = 'hestia-bancas-demo-profile';
 const sessionKey = 'hestia-bancas-session-v2';
@@ -40,7 +43,7 @@ let historyLimit = 20;
 
 document.body.classList.toggle('obs', obs);
 $('mode-label').textContent = demo ? 'Demonstração · Dados de exemplo' : 'Participação gratuita';
-$('demo-link').hidden = !local || demo || Boolean(api);
+$('demo-link').hidden = !local || demo;
 
 function create(tag, text, className) {
   const item = document.createElement(tag);
@@ -75,6 +78,16 @@ function loadDemo() {
 
 const mockAdmin = { ...DEMO_USER, admin: true, demo: true };
 const demoActor = () => !obs && demoProfile ? mockAdmin : null;
+
+// Visão da demonstração local: as roletas e as dinâmicas no mesmo navegador.
+function demoSnapshot(state = loadDemo()) {
+  const actor = demoActor();
+  settleDynamics(state, Date.now());
+  localStorage.setItem(demoKey, JSON.stringify(state));
+  const view = snapshot(state, actor);
+  view.dynamics = dynamicsSnapshot(state, actor, Date.now(), chaveObs);
+  return view;
+}
 
 function panelAllowed() {
   return !obs && (demo ? demoProfile : data?.viewer?.admin === true);
@@ -111,7 +124,9 @@ async function refresh() {
   if (mutating) return;
   const version = ++requestVersion;
   try {
-    const next = demo ? snapshot(loadDemo(), demoActor()) : api ? await call('/state') : snapshot(emptyState(), null);
+    const next = demo ? demoSnapshot()
+      : api ? await call('/state' + (obs && chaveObs ? '?chave=' + encodeURIComponent(chaveObs) : ''))
+      : snapshot(emptyState(), null);
     if (version === requestVersion) update(next);
   } catch {
     if (version !== requestVersion) return;
@@ -130,9 +145,10 @@ async function perform(action, trigger) {
     let next;
     if (demo) {
       const state = loadDemo();
-      command(state, action, mockAdmin);
+      if (action.type.startsWith('dyn:')) dynamicsCommand(state, action, demoActor() || DEMO_USER, Date.now());
+      else command(state, action, mockAdmin);
       localStorage.setItem(demoKey, JSON.stringify(state));
-      next = snapshot(state, demoActor());
+      next = demoSnapshot(state);
     } else {
       next = await call('/action', action);
     }
@@ -815,10 +831,13 @@ function renderRoute() {
   updateTab();
 }
 
+const dynamics = mountDynamics({ perform, toast });
+
 function render() {
   renderRoute();
   renderRound();
   renderStage();
+  dynamics.render(data, currentRoute, obs);
   if (!obs) {
     renderPublic();
     renderDeliveryContacts();
@@ -859,4 +878,10 @@ if (demo) addEventListener('storage', event => { if (event.key === demoKey) refr
 updateTab();
 authReturn().then(refresh);
 if (demo || api) setInterval(refresh, demo ? 500 : obs ? 2000 : 3500);
-setInterval(() => { if (data) { renderRound(); if (data.round?.phase === 'claim') renderStage(); renderPanel(); } }, 500);
+setInterval(() => {
+  if (!data) return;
+  renderRound();
+  if (data.round?.phase === 'claim') renderStage();
+  renderPanel();
+  if (currentRoute === 'dinamicas') dynamics.render(data, currentRoute, obs);
+}, 500);
