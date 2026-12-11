@@ -41,60 +41,6 @@
   box-shadow: 0 20px 65px -35px #8d53dd77; }
 .dyn-stage canvas { display: block; width: 100%; height: auto; border-radius: 14px; background: #130c20; }
 
-/* mesa de cartas */
-.dyn-felt { position: relative; border-radius: 20px; padding: clamp(.9rem, 2.4vw, 1.6rem);
-  background: radial-gradient(ellipse at 50% 8%, #2b6b52, #14432f 62%, #0e2d20);
-  border: 2px solid #c8a24a; box-shadow: inset 0 0 50px #00000066; }
-.dyn-felt-rules { position: absolute; top: .55rem; right: .8rem; font-size: .7rem; letter-spacing: .07em;
-  color: #e7d6a4; text-transform: uppercase; font-weight: 700; text-align: right; line-height: 1.35; }
-.dyn-dealer { display: grid; justify-items: center; gap: .35rem; margin-bottom: 1rem; }
-.dyn-dealer-label { font-size: .76rem; letter-spacing: .12em; font-weight: 800; color: #ffe9b0; }
-.dyn-seats { display: grid; gap: .5rem; }
-.dyn-seats[data-filas='1'] { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
-.dyn-seats[data-filas='2'] { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
-.dyn-seats[data-filas='3'] { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
-.dyn-seats[data-filas='4'] { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
-.dyn-seat { display: grid; justify-items: center; gap: .22rem; padding: .45rem .3rem .4rem;
-  border: 1px solid #ffffff1f; border-radius: 12px; background: #0c2a1e99; min-width: 0; }
-.dyn-seat.eu { border-color: var(--mint); box-shadow: 0 0 0 2px #9ceee244; }
-.dyn-seat.vez { border-color: var(--gold); box-shadow: 0 0 22px #ffd58b55; }
-.dyn-seat.perdeu { opacity: .55; }
-.dyn-seat-nome { font-size: .78rem; font-weight: 700; max-width: 100%; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; color: #f2ffe9; }
-.dyn-seat-banca { font-size: .72rem; color: #cfe8d5; font-variant-numeric: tabular-nums; }
-.dyn-seat-num { display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%;
-  font: 800 .66rem/1 var(--copy); color: #10261c; }
-.dyn-seat-tag { font-size: .68rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
-.dyn-seat-tag.ganhou, .dyn-seat-tag.blackjack { color: #9affc8; }
-.dyn-seat-tag.perdeu, .dyn-seat-tag.estourou { color: #ff9dc4; }
-.dyn-seat-tag.empate { color: #ffe08a; }
-
-/* cartas */
-.dyn-hand { display: flex; gap: .18rem; flex-wrap: wrap; justify-content: center; min-height: 2.5rem; }
-.dyn-card-face { display: grid; place-items: center; width: 1.72rem; height: 2.46rem; border-radius: 4px;
-  background: linear-gradient(170deg, #fff, #e8e2f0); color: #1a1320; border: 1px solid #00000040;
-  font: 800 .82rem/1 var(--copy); box-shadow: 0 2px 6px #00000055; }
-.dyn-card-face.vermelho { color: #c62252; }
-.dyn-card-face.tapada { background: repeating-linear-gradient(45deg, #5b2f8a 0 5px, #46236d 5px 10px);
-  color: transparent; border-color: #8d63c4; }
-.dyn-card-face.grande { width: 2.5rem; height: 3.5rem; font-size: 1.12rem; }
-.dyn-total { font: 800 .8rem/1 var(--copy); color: #eafff2; background: #0d3325; border: 1px solid #ffffff26;
-  border-radius: 999px; padding: .16rem .5rem; }
-
-/* bacará */
-.dyn-bac { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; margin-bottom: 1rem; }
-.dyn-bac-box { display: grid; justify-items: center; gap: .4rem; padding: .8rem .6rem; border-radius: 14px;
-  border: 2px solid #ffffff22; background: #0b2b1e99; }
-.dyn-bac-box.punto.venceu { border-color: #7cc5ff; box-shadow: 0 0 26px #7cc5ff55; }
-.dyn-bac-box.banco.venceu { border-color: #ffb0cf; box-shadow: 0 0 26px #ffb0cf55; }
-.dyn-bac-box.empate { border-color: var(--gold); box-shadow: 0 0 26px #ffd58b55; }
-.dyn-bac-box h4 { margin: 0; font: 800 1.1rem/1 var(--display); letter-spacing: .09em; }
-.dyn-bac-box.punto h4 { color: #a9d8ff; }
-.dyn-bac-box.banco h4 { color: #ffc2da; }
-.dyn-bac-pontos { font: 900 2rem/1 var(--display); color: #fff; }
-.dyn-aposta { font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; }
-.dyn-aposta.punto { color: #a9d8ff; } .dyn-aposta.banco { color: #ffc2da; } .dyn-aposta.empate { color: var(--gold); }
-
 /* --------------------------------------------------------- sua vez */
 .dyn-me { position: sticky; bottom: .6rem; z-index: 3; display: grid; gap: .45rem; padding: .7rem .9rem;
   border: 1px solid var(--mint); border-radius: 16px; background: #15283bef;

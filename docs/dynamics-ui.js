@@ -1,9 +1,8 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, META, PISTAS, cardFace, seatLayout, simulate, simulateLeg } from './dynamics.js?v=lama-1';
-import { ICONES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=lama-1';
+import { CORES, GAMES, GAME_IDS, META, PISTAS, simulate, simulateLeg } from './dynamics.js?v=sem-cartas-1';
+import { ICONES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=sem-cartas-1';
 
-const NAIPE = { '♠': 'espadas', '♥': 'copas', '♦': 'ouros', '♣': 'paus' };
 const iconeDe = (game) => ICONES[game] || 'ficha';
 
 const $ = (id) => document.getElementById(id);
@@ -27,30 +26,6 @@ function clock(ms) {
   return `${String(Math.floor(segundos / 60)).padStart(2, '0')}:${String(segundos % 60).padStart(2, '0')}`;
 }
 
-const moeda = (valor) => Number(valor || 0).toLocaleString('pt-BR');
-
-// ------------------------------------------------------------------ cartas
-
-function cardEl(card, grande = false) {
-  if (!card) {
-    const tapada = create('span', '?', 'dyn-card-face tapada' + (grande ? ' grande' : ''));
-    tapada.setAttribute('aria-label', 'carta virada para baixo');
-    return tapada;
-  }
-  const { figura, naipe, vermelho } = cardFace(card);
-  const el = create('span', undefined, 'dyn-card-face' + (vermelho ? ' vermelho' : '') + (grande ? ' grande' : ''));
-  el.append(create('b', figura), svgEl(NAIPE[naipe], undefined, grande ? 15 : 11));
-  el.setAttribute('aria-label', figura + ' de ' + (NAIPE[naipe] || ''));
-  return el;
-}
-
-function handEl(cards, total, grande = false, tapadas = 0) {
-  const mao = create('div', undefined, 'dyn-hand');
-  for (const card of cards) mao.append(cardEl(card, grande));
-  for (let i = 0; i < tapadas; i++) mao.append(cardEl(null, grande));
-  if (total !== undefined && total !== null && cards.length) mao.append(create('span', String(total), 'dyn-total'));
-  return mao;
-}
 
 // --------------------------------------------------- animações em canvas
 
@@ -261,11 +236,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
   // ---------------------------------------------------------- palco
   function renderStage(dyn, obs) {
     const palco = $('dyn-stage');
-    const simulada = ['corrida', 'escalada', 'futebol', 'mina'].includes(dyn.game);
-    const chave = JSON.stringify([dyn.game, dyn.phase, dyn.seed, dyn.players.length,
-      dyn.roundNo, dyn.tables?.map(t => [t.etapa, t.coup, t.turno, t.maos?.length,
-        t.maos?.map(m => [m.cards.length, m.estado, m.resultado]), t.dealer?.length, t.ultimo?.vencedor,
-        t.apostasFeitas, t.minhaAposta])]);
+    const chave = JSON.stringify([dyn.game, dyn.phase, dyn.seed, dyn.players.length]);
     if (PISTAS.includes(dyn.game)) {
       const c = dyn.corrida;
       if (!c) {
@@ -320,7 +291,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       return;
     }
     stopAnimation();
-    if (simulada) {
+    if (['futebol', 'mina'].includes(dyn.game)) {
       // Pênaltis e mina revelam por etapa, acompanhando o relógio.
       const progresso = simProgress(dyn, offset);
       const marca = Math.floor(progresso * 24);
@@ -330,118 +301,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       palco.hidden = false;
       return;
     }
-    if (chave === stageVersion) { palco.hidden = false; return; }
-    stageVersion = chave;
-    palco.replaceChildren(...(dyn.tables || []).map(table =>
-      dyn.game === 'blackjack' ? blackjackTable(dyn, table) : bacaraTable(dyn, table)));
-    palco.hidden = false;
-  }
-
-  // ---------------------------------------------------------- mesas
-  function seatCard(dyn, lugar, extra) {
-    const seat = create('div', undefined, 'dyn-seat' + (lugar.eu ? ' eu' : '') + (extra?.classe || ''));
-    const topo = create('div', undefined, 'dyn-hand');
-    const numero = create('span', String(lugar.numero ?? ''), 'dyn-seat-num');
-    numero.style.background = lugar.cor || '#c9b9db';
-    topo.append(numero);
-    seat.append(topo);
-    seat.append(create('span', lugar.eu ? 'VOCÊ' : lugar.name, 'dyn-seat-nome'));
-    if (extra?.mao) seat.append(extra.mao);
-    seat.append(create('span', moeda(lugar.banca) + ' fichas', 'dyn-seat-banca'));
-    if (extra?.tag) seat.append(create('span', extra.tag.texto, 'dyn-seat-tag ' + extra.tag.tipo));
-    return seat;
-  }
-
-  function blackjackTable(dyn, table) {
-    const felt = create('div', undefined, 'dyn-felt');
-    const regras = create('div', undefined, 'dyn-felt-rules');
-    regras.append(create('div', `Blackjack paga 3:2`));
-    regras.append(create('div', dyn.config.hitSoft17 ? 'Dealer pede no 17 leve' : 'Dealer para em todo 17'));
-    regras.append(create('div', `${dyn.config.decks} baralhos · ${table.cartasRestantes} cartas`));
-    felt.append(regras);
-    const dealer = create('div', undefined, 'dyn-dealer');
-    dealer.append(create('span', 'DEALER', 'dyn-dealer-label'));
-    dealer.append(handEl(table.dealer, table.dealerAberto ? table.dealerTotal : null, true,
-      table.dealerAberto ? 0 : 1));
-    if (!table.dealerAberto) dealer.append(create('span', 'A carta tapada abre quando todos jogarem.', 'dyn-seat-banca'));
-    felt.append(dealer);
-    const lugares = create('div', undefined, 'dyn-seats');
-    const layout = seatLayout(table.seats.length);
-    lugares.dataset.filas = String(Math.max(...layout.map(s => s.fila)) + 1);
-    const porLugar = new Map();
-    for (const mao of table.maos) {
-      if (!porLugar.has(mao.lugar)) porLugar.set(mao.lugar, []);
-      porLugar.get(mao.lugar).push(mao);
-    }
-    table.seats.forEach((lugar, i) => {
-      const maos = porLugar.get(i) || [];
-      const vez = maos.some(m => m.indice === table.turno);
-      const caixa = create('div', undefined, 'dyn-hand');
-      for (const mao of maos) caixa.append(handEl(mao.cards, mao.total));
-      const resultado = maos.find(m => m.resultado)?.resultado;
-      const ganho = maos.reduce((soma, m) => soma + (m.ganho || 0), 0);
-      const aposta = maos.reduce((soma, m) => soma + (m.aposta || 0), 0);
-      const tag = table.etapa === 'resultado' && resultado
-        ? { tipo: resultado, texto: resultado === 'blackjack' ? 'BLACKJACK +' + moeda(ganho - aposta)
-            : resultado === 'ganhou' ? '+' + moeda(ganho - aposta)
-            : resultado === 'empate' ? 'EMPATE'
-            : resultado === 'estourou' ? 'ESTOUROU' : '−' + moeda(aposta) }
-        : vez ? { tipo: 'empate', texto: 'JOGANDO' }
-        : maos.some(m => m.estado === 'estourou') ? { tipo: 'estourou', texto: 'ESTOUROU' }
-        : aposta ? { tipo: 'empate', texto: 'Aposta ' + moeda(aposta) } : null;
-      lugares.append(seatCard(dyn, lugar, { mao: caixa, tag,
-        classe: (vez ? ' vez' : '') + (maos.some(m => m.estado === 'estourou') ? ' perdeu' : '') }));
-    });
-    felt.append(lugares);
-    return felt;
-  }
-
-  function bacaraTable(dyn, table) {
-    const felt = create('div', undefined, 'dyn-felt');
-    const regras = create('div', undefined, 'dyn-felt-rules');
-    regras.append(create('div', 'Punto paga 1:1'));
-    regras.append(create('div', 'Banco paga 1:1 menos 5%'));
-    regras.append(create('div', 'Empate paga 8:1'));
-    felt.append(regras);
-    const ultimo = table.ultimo;
-    const caixas = create('div', undefined, 'dyn-bac');
-    for (const lado of ['punto', 'banco']) {
-      const venceu = ultimo && ultimo.vencedor === lado;
-      const empatou = ultimo && ultimo.vencedor === 'empate';
-      const box = create('div', undefined, `dyn-bac-box ${lado}${venceu ? ' venceu' : ''}${empatou ? ' empate' : ''}`);
-      box.append(create('h4', lado === 'punto' ? 'PUNTO' : 'BANCO'));
-      if (ultimo && table.etapa === 'resultado') {
-        box.append(handEl(lado === 'punto' ? ultimo.punto : ultimo.banco, undefined, true));
-        box.append(create('div', String(lado === 'punto' ? ultimo.totalPunto : ultimo.totalBanco), 'dyn-bac-pontos'));
-      } else {
-        box.append(handEl([], undefined, true, 2));
-        box.append(create('div', '–', 'dyn-bac-pontos'));
-      }
-      caixas.append(box);
-    }
-    felt.append(caixas);
-    if (ultimo && table.etapa === 'resultado') {
-      const texto = ultimo.vencedor === 'empate' ? 'EMPATE — Punto e Banco voltam para a mesa'
-        : `${ultimo.vencedor === 'punto' ? 'PUNTO' : 'BANCO'} venceu ${ultimo.totalPunto} a ${ultimo.totalBanco}${ultimo.natural ? ' (natural)' : ''}`;
-      felt.append(create('p', texto, 'dyn-dealer-label'));
-    } else {
-      felt.append(create('p', `Apostas na mesa: ${table.apostasFeitas} de ${table.seats.length}`, 'dyn-dealer-label'));
-    }
-    const lugares = create('div', undefined, 'dyn-seats');
-    const layout = seatLayout(table.seats.length);
-    lugares.dataset.filas = String(Math.max(...layout.map(s => s.fila)) + 1);
-    table.seats.forEach((lugar, i) => {
-      const minha = lugar.eu ? table.minhaAposta : '';
-      const apostou = table.etapa === 'resultado' ? ultimo?.detalhes?.[i] : null;
-      const tag = apostou?.aposta
-        ? { tipo: apostou.ganho > (apostou.valor || 0) ? 'ganhou' : apostou.ganho ? 'empate' : 'perdeu',
-            texto: `${apostou.aposta} ${apostou.ganho > (apostou.valor || 0) ? '+' + moeda(apostou.ganho - apostou.valor) : apostou.ganho ? 'devolvido' : '−' + moeda(apostou.valor)}` }
-        : minha ? { tipo: minha, texto: 'Você: ' + minha }
-        : table.etapa === 'apostas' ? { tipo: 'empate', texto: 'apostando…' } : null;
-      lugares.append(seatCard(dyn, lugar, { tag }));
-    });
-    felt.append(lugares);
-    return felt;
+    palco.hidden = true;
   }
 
   // ------------------------------------------------- pênaltis e mina
@@ -509,7 +369,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       }
       fase.append(grade);
       if (rodada.perdeu.length) {
-        fase.append(create('p', 'Saíram: ' + rodada.perdeu.map(i => dyn.players[i]?.name).join(', '), 'dyn-seat-banca'));
+        fase.append(create('p', 'Saíram: ' + rodada.perdeu.map(i => dyn.players[i]?.name).join(', '), 'note muted'));
       }
       caixa.append(fase);
     });
@@ -519,7 +379,6 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
   // ---------------------------------------------------------- sua vez
   function renderMe(dyn) {
     const caixa = $('dyn-me');
-    const vez = dyn.minhaVez;
     if (dyn.phase !== 'running' || !dyn.me) {
       caixa.hidden = true;
       caixa.replaceChildren();
@@ -570,47 +429,17 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       return;
     }
 
-    caixa.className = vez ? 'dyn-me' : 'dyn-waiting';
-    if (!vez) {
-      const texto = ['blackjack', 'bacara'].includes(dyn.game)
-        ? `Você está no lugar ${dyn.me.numero} com ${moeda(dyn.me.banca)} fichas. Aguarde sua vez.`
-        : PISTAS.includes(dyn.game) && dyn.corrida
-          ? `Você é o número ${dyn.me.numero}. Volta ${dyn.corrida.volta} de ${dyn.corrida.voltas} — `
-            + `a janela de ${dyn.corrida.arma?.nome || 'banana'} abre no fim da volta.`
-          : `Você está no número ${dyn.me.numero}. Boa sorte!`;
-      if (caixa.dataset.texto !== texto) {
-        caixa.dataset.texto = texto;
-        caixa.replaceChildren(create('span', texto));
-      }
-      return;
+    // Fora da janela, só o lembrete de qual número a pessoa é.
+    caixa.className = 'dyn-waiting';
+    const texto = PISTAS.includes(dyn.game) && dyn.corrida
+      ? `Você é o número ${dyn.me.numero}. Volta ${dyn.corrida.volta} de ${dyn.corrida.voltas} — `
+        + `a janela de ${dyn.corrida.arma?.nome || 'banana'} abre no fim da volta.`
+      : `Você está no número ${dyn.me.numero}. Boa sorte!`;
+    if (caixa.dataset.texto !== texto) {
+      caixa.dataset.vez = '';
+      caixa.dataset.texto = texto;
+      caixa.replaceChildren(create('span', texto));
     }
-    const restante = Math.max(0, vez.prazo - (Date.now() + offset));
-    const chaveVez = JSON.stringify([vez.opcoes, vez.total, vez.prazo]);
-    if (caixa.dataset.vez !== chaveVez) {
-      caixa.dataset.vez = chaveVez;
-      caixa.dataset.texto = '';
-      const topo = create('div', undefined, 'dyn-me-top');
-      topo.append(create('strong', dyn.game === 'bacara' ? 'Sua aposta!' : `Sua vez — você tem ${vez.total}`));
-      topo.append(create('span', '', 'dyn-me-clock'));
-      const barra = create('div', undefined, 'dyn-bar');
-      barra.append(create('i'));
-      const acoes = create('div', undefined, 'dyn-me-acoes');
-      const rotulos = { pedir: 'Pedir carta', parar: 'Parar', dobrar: 'Dobrar', dividir: 'Dividir',
-        punto: 'PUNTO', banco: 'BANCO', empate: 'EMPATE' };
-      for (const opcao of vez.opcoes) {
-        acoes.append(button(rotulos[opcao] || opcao, (event) => {
-          perform({ type: 'dyn:jogar', acao: opcao }, event.currentTarget);
-        }, opcao === 'parar' || opcao === 'banco' ? 'primary' : 'quiet'));
-      }
-      caixa.replaceChildren(topo, barra, acoes);
-      if (dyn.game === 'bacara') {
-        caixa.append(create('p', `Aposta de ${moeda(dyn.config.bet)} fichas. Banco paga 1:1 menos 5%, empate paga 8:1.`, 'note muted'));
-      }
-    }
-    const relogio = caixa.querySelector('.dyn-me-clock');
-    if (relogio) relogio.textContent = clock(restante);
-    const barra = caixa.querySelector('.dyn-bar i');
-    if (barra) barra.style.width = Math.max(0, Math.min(100, restante / (dyn.config.turnSeconds * 1000) * 100)) + '%';
   }
 
   // ---------------------------------------------------------- pódio
@@ -631,7 +460,6 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       const info = create('div');
       info.append(create('strong', vencedor.name));
       const detalhes = [];
-      if (['blackjack', 'bacara'].includes(dyn.game)) detalhes.push(`${moeda(vencedor.banca)} fichas`);
       if (vencedor.premio) detalhes.push(vencedor.premio);
       info.append(create('span', detalhes.join(' · ') || 'Pódio da dinâmica'));
       linha.append(info);
@@ -685,23 +513,6 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
         campo('Janela entre voltas (s)', 'janelaSegundos', { type: 'number', min: 5, max: 120, value: 20 });
         campo(escolha === 'corrida' ? 'Lamas por janela' : 'Bananas por janela',
           'bananaMax', { type: 'number', min: 0, max: 50, value: 3 });
-      }
-      if (['blackjack', 'bacara'].includes(escolha)) {
-        campo('Mãos', 'rounds', { type: 'number', min: 1, max: 20, value: 3 });
-        campo('Banca inicial', 'banca', { type: 'number', min: 100, max: 100000, value: 1000 });
-        campo('Aposta por mão', 'bet', { type: 'number', min: 10, max: 1000, value: 100 });
-        campo('Prazo da jogada (s)', 'turnSeconds', { type: 'number', min: 8, max: 120, value: 25 });
-        const mesaLabel = create('label', 'Formato da mesa');
-        const mesaSelect = create('select');
-        mesaSelect.name = 'mesa';
-        for (const [valor, texto] of [['unica', `Mesa única (todos juntos)`],
-          ['cassino', `Mesas de cassino (até ${escolha === 'blackjack' ? 7 : 14} por mesa)`]]) {
-          const opcao = create('option', texto);
-          opcao.value = valor;
-          mesaSelect.append(opcao);
-        }
-        mesaLabel.append(mesaSelect);
-        form.append(mesaLabel);
       }
       const visLabel = create('label', 'Quem vê');
       const visSelect = create('select');
@@ -787,26 +598,12 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
             (event) => perform({ type: 'dyn:remover', id: player.id }, event.currentTarget)));
         }
         partes.push(create('p', 'Clique num nome para tirar da dinâmica:', 'note muted'), roster);
-        if (dyn.admin?.plano?.length > 1) {
-          partes.push(create('p', `Serão ${dyn.admin.plano.length} mesas: ${dyn.admin.plano.join(' + ')} lugares.`, 'note muted'));
-        }
         partes.push(button('Começar agora', (event) => perform({ type: 'dyn:comecar' }, event.currentTarget), 'primary'));
       }
     } else if (dyn.phase === 'running') {
       const acoes = create('div', undefined, 'controls');
-      if (['blackjack', 'bacara'].includes(dyn.game)) {
-        partes.push(create('p', `Mão ${dyn.roundNo} de ${dyn.config.rounds}.`, 'note muted'));
-        const todasProntas = dyn.tables.every(t => t.etapa === 'resultado');
-        if (todasProntas) {
-          acoes.append(button(dyn.roundNo >= dyn.config.rounds ? 'Fechar e mostrar o pódio' : 'Próxima mão',
-            (event) => perform({ type: 'dyn:proxima' }, event.currentTarget), 'primary'));
-        } else {
-          acoes.append(button('Acelerar (joga automático quem falta)',
-            (event) => perform({ type: 'dyn:forcar' }, event.currentTarget), 'quiet'));
-        }
-      } else {
-        acoes.append(button('Pular animação', (event) => perform({ type: 'dyn:forcar' }, event.currentTarget), 'quiet'));
-      }
+      acoes.append(button(PISTAS.includes(dyn.game) ? 'Pular esta volta' : 'Pular animação',
+        (event) => perform({ type: 'dyn:forcar' }, event.currentTarget), 'quiet'));
       acoes.append(button('Encerrar já no pódio', (event) => perform({ type: 'dyn:encerrar' }, event.currentTarget), 'quiet'));
       acoes.append(button('Cancelar', (event) => perform({ type: 'dyn:cancelar' }, event.currentTarget), 'quiet danger'));
       partes.push(acoes);
@@ -873,7 +670,6 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       dyn.phase === 'lobby' ? 'Montando a mesa' : dyn.phase === 'running' ? 'Ao vivo' : 'Encerrada',
       `${dyn.players.length} ${dyn.players.length === 1 ? 'pessoa' : 'pessoas'}`,
       `pódio de ${dyn.config.podium}`,
-      ...(['blackjack', 'bacara'].includes(dyn.game) && dyn.phase !== 'lobby' ? [`mão ${dyn.roundNo}/${dyn.config.rounds}`] : []),
       ...(dyn.corrida ? [dyn.corrida.fase === 'janela'
         ? `janela de ${dyn.corrida.arma?.nome || 'banana'} · volta ${dyn.corrida.volta}`
         : `volta ${dyn.corrida.volta}/${dyn.corrida.voltas}`] : []),
