@@ -1,0 +1,213 @@
+// Camada de IA do bot, com rodízio de até cinco chaves.
+//
+// Por que rodízio: as contas gratuitas dessas APIs têm teto por minuto e por
+// dia. Com uma chave só, a narração da corrida simplesmente para no meio da
+// live. Com cinco, quando a primeira bate no teto a próxima assume sozinha e
+// quem está assistindo não percebe nada.
+//
+// Duas regras valem para tudo aqui:
+//
+//   1. A chave nunca sai deste arquivo. Ela não vai para a visão do site, não
+//      vai para o log e não aparece no painel: lá só vão os quatro últimos
+//      caracteres e o estado. Quem tem a chave gasta a cota da pessoa.
+//
+//   2. Nada disto pode derrubar o site. Toda chamada é "se der, melhor": se
+//      todas as chaves estiverem de castigo, a função devolve nulo e quem
+//      chamou segue com o texto simples de sempre.
+
+export const IA_VERSION = 1;
+
+// Endpoint no formato da OpenAI, que a xAI (Grok) e a maioria das outras
+// seguem. Trocar de provedor é trocar esta linha e o modelo no painel.
+export const IA_PADRAO = {
+  endpoint: 'https://api.x.ai/v1/chat/completions',
+  modelo: 'grok-3-mini',
+  maxTokens: 400,
+  temperatura: 0.7,
+  tempoLimite: 12000,
+};
+
+export const MAX_CHAVES = 5;
+
+// Quanto tempo cada tipo de falha deixa a chave de castigo.
+const CASTIGO = {
+  limite: 60000,       // 429 sem Retry-After: um minuto
+  limiteDia: 3600000,  // 429 que parece cota diária: uma hora
+  invalida: 86400000,  // 401/403: a chave está errada, fica fora do dia
+  falha: 20000,        // erro de rede ou 5xx: meio minuto
+};
+
+export function iaVazia() {
+  return { proxima: 0, castigo: {}, erros: {}, usos: {}, ultimoErro: '' };
+}
+
+// Só os quatro últimos caracteres, para dar para reconhecer a chave no painel
+// sem mostrar nada que sirva para usá-la.
+export function fimDaChave(chave) {
+  const texto = String(chave || '');
+  return texto.length <= 4 ? '••••' : '••••' + texto.slice(-4);
+}
+
+// Estado das chaves para o painel. Não inclui a chave em lugar nenhum.
+export function estadoDasChaves(ia, chaves, agora = Date.now()) {
+  const estado = ia || iaVazia();
+  return (chaves || []).slice(0, MAX_CHAVES).map((chave, i) => {
+    const ate = estado.castigo?.[i] || 0;
+    return {
+      posicao: i + 1,
+      fim: fimDaChave(chave),
+      livre: ate <= agora,
+      descansaAte: ate > agora ? ate : 0,
+      motivo: ate > agora ? (estado.erros?.[i] || '') : '',
+      usos: estado.usos?.[i] || 0,
+    };
+  });
+}
+
+function deCastigo(ia, i, agora) {
+  return (ia.castigo?.[i] || 0) > agora;
+}
+
+// Ordem de tentativa: começa na próxima da fila e dá a volta, pulando quem
+// está de castigo. Assim a carga se espalha em vez de martelar sempre a
+// primeira chave até ela cair.
+function ordemDeTentativa(ia, total, agora) {
+  const ordem = [];
+  for (let passo = 0; passo < total; passo++) {
+    const i = (ia.proxima + passo) % total;
+    if (!deCastigo(ia, i, agora)) ordem.push(i);
+  }
+  return ordem;
+}
+
+function castigar(ia, i, tipo, agora, segundos = 0) {
+  const espera = segundos > 0 ? segundos * 1000 : CASTIGO[tipo] || CASTIGO.falha;
+  ia.castigo[i] = agora + espera;
+  ia.erros[i] = tipo;
+}
+
+// Lê o Retry-After, que vem em segundos ou como data. Sem ele, devolve 0 e o
+// castigo padrão do tipo vale.
+function esperaPedida(resposta) {
+  const bruto = resposta?.headers?.get?.('retry-after');
+  if (!bruto) return 0;
+  const segundos = Number(bruto);
+  if (Number.isFinite(segundos) && segundos >= 0) return Math.min(3600, segundos);
+  const data = Date.parse(bruto);
+  if (Number.isFinite(data)) return Math.max(0, Math.min(3600, Math.round((data - Date.now()) / 1000)));
+  return 0;
+}
+
+// Uma pergunta para a IA. Devolve { texto, chave } quando dá certo, e null
+// quando não dá — nunca lança, porque nenhuma função do site pode cair por
+// causa disto.
+export async function perguntarIA(state, pedido, opcoes = {}) {
+  const config = { ...IA_PADRAO, ...(state.iaConfig || {}) };
+  const chaves = (state.iaChaves || []).filter(Boolean).slice(0, MAX_CHAVES);
+  const agora = opcoes.agora ?? Date.now();
+  const buscar = opcoes.fetch || globalThis.fetch;
+  state.ia ||= iaVazia();
+  const ia = state.ia;
+  ia.castigo ||= {};
+  ia.erros ||= {};
+  ia.usos ||= {};
+
+  if (!chaves.length) {
+    ia.ultimoErro = 'sem chave cadastrada';
+    return null;
+  }
+  const ordem = ordemDeTentativa(ia, chaves.length, agora);
+  if (!ordem.length) {
+    ia.ultimoErro = 'todas as chaves de castigo';
+    return null;
+  }
+
+  const corpo = {
+    model: pedido.modelo || config.modelo,
+    max_tokens: pedido.maxTokens || config.maxTokens,
+    temperature: pedido.temperatura ?? config.temperatura,
+    messages: [
+      ...(pedido.sistema ? [{ role: 'system', content: pedido.sistema }] : []),
+      ...(pedido.mensagens || []),
+    ],
+  };
+
+  for (const i of ordem) {
+    let resposta;
+    try {
+      resposta = await buscar(config.endpoint, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + chaves[i],
+        },
+        body: JSON.stringify(corpo),
+        signal: opcoes.signal,
+      });
+    } catch {
+      // Rede caiu ou estourou o tempo: castigo curto e vai para a próxima.
+      castigar(ia, i, 'falha', agora);
+      continue;
+    }
+    if (resposta.status === 429) {
+      const espera = esperaPedida(resposta);
+      // Espera longa quase sempre quer dizer cota do dia, não do minuto.
+      castigar(ia, i, espera > 300 ? 'limiteDia' : 'limite', agora, espera);
+      continue;
+    }
+    if (resposta.status === 401 || resposta.status === 403) {
+      castigar(ia, i, 'invalida', agora);
+      continue;
+    }
+    if (!resposta.ok) {
+      castigar(ia, i, 'falha', agora);
+      continue;
+    }
+    let dados;
+    try { dados = await resposta.json(); }
+    catch { castigar(ia, i, 'falha', agora); continue; }
+    const texto = dados?.choices?.[0]?.message?.content;
+    if (typeof texto !== 'string' || !texto.trim()) {
+      castigar(ia, i, 'falha', agora);
+      continue;
+    }
+    // Deu certo: limpa o castigo, conta o uso e passa a vez para a seguinte.
+    delete ia.castigo[i];
+    delete ia.erros[i];
+    ia.usos[i] = (ia.usos[i] || 0) + 1;
+    ia.proxima = (i + 1) % chaves.length;
+    ia.ultimoErro = '';
+    return { texto: texto.trim(), chave: i };
+  }
+  ia.ultimoErro = 'nenhuma chave respondeu';
+  return null;
+}
+
+// Guarda as chaves vindas do painel. Campo vazio apaga aquela posição, e um
+// campo deixado com a máscara mantém o que já estava lá — senão abrir o
+// painel e salvar qualquer outra coisa apagaria tudo.
+export function salvarChaves(state, entradas) {
+  const atuais = state.iaChaves || [];
+  const novas = [];
+  for (let i = 0; i < MAX_CHAVES; i++) {
+    const bruta = entradas?.[i];
+    if (bruta === undefined || bruta === null) { novas.push(atuais[i] || ''); continue; }
+    const texto = String(bruta).trim();
+    if (texto.startsWith('••••')) { novas.push(atuais[i] || ''); continue; }
+    if (!texto) { novas.push(''); continue; }
+    if (texto.length > 400 || /\s/.test(texto)) throw new Error(`Chave ${i + 1}: formato inválido.`);
+    novas.push(texto);
+  }
+  state.iaChaves = novas;
+  // Chave trocada merece recomeço: o castigo da antiga não vale para a nova.
+  state.ia ||= iaVazia();
+  for (let i = 0; i < MAX_CHAVES; i++) {
+    if (novas[i] !== atuais[i]) {
+      delete state.ia.castigo[i];
+      delete state.ia.erros[i];
+      state.ia.usos[i] = 0;
+    }
+  }
+  state.ia.proxima = 0;
+  return estadoDasChaves(state.ia, novas);
+}
