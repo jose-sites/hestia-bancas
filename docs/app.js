@@ -1,7 +1,7 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=ia-1';
-import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=ia-1';
-import { mountDynamics } from './dynamics-ui.js?v=ia-1';
+import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=ia-2';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=ia-2';
+import { mountDynamics } from './dynamics-ui.js?v=ia-2';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -93,12 +93,16 @@ function demoSnapshot(state = loadDemo()) {
     view.ia = {
       max: 5, ultimoErro: '', demo: true,
       config: { endpoint: 'https://api.groq.com/openai/v1/chat/completions', modelo: 'llama-3.3-70b-versatile' },
+      provedores: [
+        { id: 'groq', nome: 'Groq' }, { id: 'gemini', nome: 'Google Gemini' },
+        { id: 'openai', nome: 'OpenAI' }, { id: 'outro', nome: 'Outro (endereço livre)' },
+      ],
       chaves: [
-        { posicao: 1, fim: '••••a1b2', livre: true, descansaAte: 0, motivo: '', usos: 48 },
-        { posicao: 2, fim: '••••c3d4', livre: false, descansaAte: Date.now() + 42000, motivo: 'limite', usos: 51 },
-        { posicao: 3, fim: '••••e5f6', livre: true, descansaAte: 0, motivo: '', usos: 12 },
-        { posicao: 4, fim: '••••', livre: true, descansaAte: 0, motivo: '', usos: 0 },
-        { posicao: 5, fim: '••••', livre: true, descansaAte: 0, motivo: '', usos: 0 },
+        { posicao: 1, fim: '••••a1b2', provedor: 'groq', provedorNome: 'Groq', livre: true, descansaAte: 0, motivo: '', usos: 48 },
+        { posicao: 2, fim: '••••c3d4', provedor: 'gemini', provedorNome: 'Google Gemini', livre: false, descansaAte: Date.now() + 42000, motivo: 'limite', usos: 51 },
+        { posicao: 3, fim: '••••e5f6', provedor: 'groq', provedorNome: 'Groq', livre: true, descansaAte: 0, motivo: '', usos: 12 },
+        { posicao: 4, fim: '••••', provedor: 'groq', provedorNome: 'Groq', livre: true, descansaAte: 0, motivo: '', usos: 0 },
+        { posicao: 5, fim: '••••', provedor: 'groq', provedorNome: 'Groq', livre: true, descansaAte: 0, motivo: '', usos: 0 },
       ],
     };
   }
@@ -833,15 +837,16 @@ function renderPanel() {
     } else {
       if (ia.demo) iaBox.append(create('p', 'Exemplo do perfil de teste. As chaves de verdade ficam no Worker.', 'muted note'));
       iaBox.append(create('p',
-        'Até ' + ia.max + ' chaves. Quando uma bate no limite da conta, a próxima assume sozinha '
-        + 'e a narração não para no meio da live.', 'muted note'));
+        'Até ' + ia.max + ' chaves, cada uma com seu provedor. O limite dessas contas é por '
+        + 'provedor, então misturar Groq, Gemini e outros é o que realmente soma cota: quando um '
+        + 'bate no teto, o próximo assume com cota separada.', 'muted note'));
       const estado = create('div', undefined, 'ia-chaves');
       for (const chave of ia.chaves) {
         const linha = create('div', undefined, 'manage-row');
         const quando = chave.descansaAte
           ? new Date(chave.descansaAte).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
           : '';
-        linha.append(create('span', `${chave.posicao}. ${chave.fim}`));
+        linha.append(create('span', `${chave.posicao}. ${chave.fim} · ${chave.provedorNome}`));
         linha.append(create('span',
           chave.livre
             ? (chave.usos ? `pronta · ${chave.usos} usos` : 'pronta')
@@ -854,11 +859,29 @@ function renderPanel() {
       if (ia.ultimoErro) iaBox.append(create('p', 'Última falha: ' + ia.ultimoErro, 'warn note'));
 
       const formChaves = create('form', undefined, 'panel-form ia-form');
+      const lista = ia.provedores || [{ id: 'groq', nome: 'Groq' }];
       for (let i = 0; i < ia.max; i++) {
-        field(formChaves, `Chave ${i + 1}`, `chave${i}`, {
-          type: 'password', required: false, autocomplete: 'off', spellcheck: false,
-          placeholder: ia.chaves[i]?.fim || 'vazia',
+        const atual = ia.chaves[i] || {};
+        const bloco = create('div', undefined, 'ia-slot');
+        const rotulo = create('label', `Chave ${i + 1}`);
+        const entrada = create('input');
+        Object.assign(entrada, {
+          name: `chave${i}`, type: 'password', required: false,
+          autocomplete: 'off', spellcheck: false, placeholder: atual.fim || 'vazia',
         });
+        rotulo.append(entrada);
+        const escolha = create('label', 'Provedor');
+        const select = create('select');
+        select.name = `prov${i}`;
+        for (const p of lista) {
+          const op = create('option', p.nome);
+          op.value = p.id;
+          if (p.id === atual.provedor) op.selected = true;
+          select.append(op);
+        }
+        escolha.append(select);
+        bloco.append(rotulo, escolha);
+        formChaves.append(bloco);
       }
       const enviar = create('button', 'Salvar chaves', 'button primary');
       enviar.type = 'submit';
@@ -873,7 +896,8 @@ function renderPanel() {
           if (!valor) return null;
           return valor === '-' ? '' : valor;
         });
-        perform({ type: 'ia:chaves', chaves }, enviar);
+        const provedores = Array.from({ length: ia.max }, (_, i) => String(dados.get(`prov${i}`) || 'groq'));
+        perform({ type: 'ia:chaves', chaves, provedores }, enviar);
         formChaves.reset();
       });
       iaBox.append(formChaves);

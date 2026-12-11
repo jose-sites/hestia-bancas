@@ -1,7 +1,7 @@
 import { captureEmailFromChat, clearHistory, command, confirmFromChat, emptyState, snapshot } from '../docs/engine.js';
 import { parseReferralPhrase, validReferral } from '../docs/referrals.js';
 import { bananaFromChat, dynamicsCommand, dynamicsSnapshot, settleDynamics } from '../docs/dynamics.js';
-import { IA_PADRAO, MAX_CHAVES, estadoDasChaves, salvarChaves } from './ia.js';
+import { IA_PADRAO, MAX_CHAVES, PROVEDORES, estadoDasChaves, salvarChaves, salvarProvedores } from './ia.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -254,6 +254,7 @@ function comandoIA(state, action, actor) {
   if (!actor?.admin) throw new Error('Esta ação é exclusiva do apresentador.');
   if (action.type === 'ia:chaves') {
     if (!Array.isArray(action.chaves)) throw new Error('Envie a lista de chaves.');
+    if (Array.isArray(action.provedores)) salvarProvedores(state, action.provedores);
     return salvarChaves(state, action.chaves);
   }
   if (action.type === 'ia:config') {
@@ -434,8 +435,9 @@ export class Giro {
       // Só a apresentadora vê o estado das chaves, e mesmo ela vê apenas os
       // quatro últimos caracteres: a chave inteira não sai do Worker.
       view.ia = {
-        chaves: estadoDasChaves(state.ia, state.iaChaves || [], now),
+        chaves: estadoDasChaves(state, now),
         config: { ...IA_PADRAO, ...(state.iaConfig || {}) },
+        provedores: Object.entries(PROVEDORES).map(([id, p]) => ({ id, nome: p.nome, onde: p.onde })),
         ultimoErro: state.ia?.ultimoErro || '',
         max: MAX_CHAVES,
       };
