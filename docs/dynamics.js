@@ -64,7 +64,7 @@ export const CORES = ['#bd91ff', '#88efdb', '#ff9dd5', '#ffd58b', '#a2b5ff', '#e
 export const GAMES = {
   corrida: {
     nome: 'Corrida de Cavalos', publico: false, decide: false,
-    resumo: 'Cada pessoa recebe um cavalo com número e cor. A corrida tem voltas, e entre elas os jóqueis jogam banana uns nos outros.',
+    resumo: 'Cada pessoa recebe um cavalo com número e cor. A corrida tem voltas, e entre elas os jóqueis jogam lama uns nos outros.',
     maxPlayers: 30, minPlayers: 2, defaultSeats: 15,
   },
   blackjack: {
@@ -439,6 +439,13 @@ export function ordemPorPosicao(seed, posicao) {
 
 export const PISTAS = ['corrida', 'escalada'];
 
+// O que cada pista joga. O cavalo leva lama, o macaco leva banana.
+export const ARMAS = {
+  corrida: { id: 'lama', nome: 'lama', artigo: 'a', plural: 'lamas', comando: '!lama' },
+  escalada: { id: 'banana', nome: 'banana', artigo: 'a', plural: 'bananas', comando: '!banana' },
+};
+export const armaDe = (game) => ARMAS[game] || ARMAS.escalada;
+
 export function simulate(game, seed, count, config) {
   if (game === 'corrida') return simulateRace(seed, count, config);
   if (game === 'escalada') return simulateClimb(seed, count, config);
@@ -713,7 +720,8 @@ export function settleDynamics(state, now = Date.now()) {
         c.fim = c.inicio + dyn.config.janelaSegundos * 1000;
         c.bananas = dyn.players.map(() => 0);
         c.jogadas = dyn.players.map(() => 0);
-        dyn.log.unshift({ at: now, text: `Fim da volta ${c.volta}. Janela de banana aberta.` });
+        dyn.log.unshift({ at: now,
+          text: `Fim da volta ${c.volta}. Janela de ${armaDe(game).nome} aberta.` });
         dyn.marcaDeMudanca = now;
         continue;
       }
@@ -731,7 +739,7 @@ export function settleDynamics(state, now = Date.now()) {
         c.bananas = dyn.players.map(() => 0);
         c.jogadas = dyn.players.map(() => 0);
         if (levaram.length) {
-          dyn.log.unshift({ at: now, text: 'Levaram banana: ' +
+          dyn.log.unshift({ at: now, text: `Levaram ${armaDe(game).nome}: ` +
             levaram.map(e => `${dyn.players[e.i]?.name} (${e.n})`).join(', ') });
         }
         dyn.marcaDeMudanca = now;
@@ -797,16 +805,17 @@ export function jogarBanana(dyn, de, alvoNumero, now = Date.now()) {
   const para = dyn.players.findIndex(p => p.numero === numero);
   require(para >= 0, 'Esse número não está na corrida.');
   require(para !== de, 'Não dá para jogar banana em você mesmo.');
+  const arma = armaDe(dyn.game);
   const teto = dyn.config.bananaMax || 0;
   require(teto === 0 || c.jogadas[de] < teto,
-    `Você já jogou suas ${teto} bananas nesta janela.`);
+    `Você já jogou ${teto === 1 ? `${arma.artigo} ${arma.nome}` : `as suas ${teto} ${arma.plural}`} desta janela.`);
   c.jogadas[de] += 1;
   c.bananas[para] += 1;
   c.historico.unshift({ de: dyn.players[de]?.name, para: dyn.players[para]?.name,
     numero, volta: c.volta, at: now });
   c.historico = c.historico.slice(0, 30);
   dyn.log.unshift({ at: now,
-    text: `${dyn.players[de]?.name} jogou banana no ${numero} (${dyn.players[para]?.name}).` });
+    text: `${dyn.players[de]?.name} jogou ${arma.nome} no ${numero} (${dyn.players[para]?.name}).` });
   dyn.log = dyn.log.slice(0, 40);
   dyn.marcaDeMudanca = now;
 }
@@ -818,7 +827,7 @@ export function bananaFromChat(state, chatterId, text, now = Date.now()) {
   const dyn = state.dynamics;
   if (!dyn || dyn.phase !== 'running' || !PISTAS.includes(dyn.game)) return false;
   if (dyn.corrida?.fase !== 'janela') return false;
-  const achado = String(text || '').trim().match(/^!?banana\s+#?(\d{1,2})\b/i);
+  const achado = String(text || '').trim().match(/^!?(?:banana|lama|bosta)\s+#?(\d{1,2})\b/i);
   if (!achado) return false;
   const de = dyn.players.findIndex(p => p.id === chatterId);
   if (de < 0) return false;
@@ -1115,12 +1124,14 @@ export function dynamicsSnapshot(state, actor, now = Date.now(), chaveObs = '') 
       // Quantas bananas cada um está levando na janela aberta agora.
       naJanela: c.fase === 'janela' ? c.bananas : dyn.players.map(() => 0),
       historico: (c.historico || []).slice(0, 8),
+      arma: armaDe(dyn.game),
     };
     // O que a pessoa pode fazer na janela, decidido no servidor.
     if (meuIndice >= 0 && c.fase === 'janela') {
       const teto = dyn.config.bananaMax || 0;
       view.minhaBanana = {
         fim: c.fim,
+        arma: armaDe(dyn.game),
         restantes: teto === 0 ? null : Math.max(0, teto - c.jogadas[meuIndice]),
         alvos: dyn.players
           .map((p, i) => ({ numero: p.numero, name: p.name, cor: p.cor, i }))

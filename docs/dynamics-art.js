@@ -60,6 +60,19 @@ export const PECAS = {
     <path d="M10 4 L30 4 L29 14 L12 14 Z" fill="#7a5c22"/>
     <path d="M14 1 L26 1 L28 6 L12 6 Z" fill="#4a3614"/>
   `,
+  // Lama: o que o cavalo leva na cara. Respingo irregular, para não virar
+  // uma bolota lisa, com pingos soltos que dão a ideia de ter sido atirada.
+  lama: () => `
+    <path d="M20 14 C30 8 44 11 48 20 C57 22 60 33 54 40 C56 50 47 57 38 54
+             C30 60 18 56 16 47 C7 44 6 32 13 27 C12 20 15 15 20 14 Z" fill="#6b4a24"/>
+    <path d="M24 19 C32 14 42 17 45 24 C52 26 54 34 49 39 C50 47 43 52 36 49
+             C29 53 21 50 20 43 C13 40 13 31 18 28 C17 23 20 20 24 19 Z" fill="#8a6134"/>
+    <path d="M28 25 C34 21 41 24 42 29 C38 27 32 27 28 31 C26 29 26 26 28 25 Z" fill="#a87d4a"/>
+    <circle cx="57" cy="14" r="4" fill="#6b4a24"/>
+    <circle cx="9" cy="53" r="3.4" fill="#6b4a24"/>
+    <circle cx="50" cy="58" r="2.6" fill="#8a6134"/>
+    <circle cx="6" cy="18" r="2.2" fill="#8a6134"/>
+  `,
   // Bola de futebol.
   bola: () => `
     <circle cx="32" cy="32" r="26" fill="#ffffff" stroke="${escuro}" stroke-width="2"/>
@@ -88,12 +101,12 @@ export const PECAS = {
   `,
   // Bomba da mina.
   bomba: () => `
-    <circle cx="30" cy="38" r="20" fill="#2a1b3d"/>
-    <circle cx="23" cy="31" r="6" fill="#ffffff" opacity=".22"/>
-    <path d="M38 22 L44 16" stroke="#8a6a3f" stroke-width="5" stroke-linecap="round"/>
-    <path d="M44 16 C50 10 54 14 50 8" fill="none" stroke="#c89a52" stroke-width="3" stroke-linecap="round"/>
-    <path d="M50 10 L54 2 L56 10 L62 8 L56 14 L60 18 L52 17 Z" fill="#ffb648"/>
-    <path d="M52 10 L55 5 L56 11 L59 10 L55 14 Z" fill="#fff0a8"/>
+    <circle cx="28" cy="38" r="24" fill="#241633"/>
+    <circle cx="20" cy="30" r="8" fill="#ffffff" opacity=".2"/>
+    <path d="M38 18 L46 11" stroke="#8a6a3f" stroke-width="7" stroke-linecap="round"/>
+    <path d="M46 11 C53 5 57 10 52 3" fill="none" stroke="#c89a52" stroke-width="4" stroke-linecap="round"/>
+    <path d="M50 8 L55 -1 L58 8 L64 5 L58 13 L63 18 L53 16 Z" fill="#ffb648"/>
+    <path d="M52 8 L56 2 L57 9 L60 8 L56 13 Z" fill="#fff0a8"/>
   `,
   // Pedra fechada da mina.
   pedra: () => `
@@ -102,13 +115,13 @@ export const PECAS = {
     <path d="M44 12 L30 26 L48 48 L54 26 Z" fill="#3b2849"/>
   `,
   // Naipes das cartas.
-  espadas: () => `<path d="M32 4 C32 4 8 22 8 36 A12 12 0 0 0 28 44 L24 60 L40 60 L36 44 A12 12 0 0 0 56 36 C56 22 32 4 32 4 Z" fill="${escuro}"/>`,
-  copas: () => `<path d="M32 58 C32 58 4 38 4 22 A14 14 0 0 1 32 16 A14 14 0 0 1 60 22 C60 38 32 58 32 58 Z" fill="#c62252"/>`,
-  ouros: () => `<path d="M32 3 L55 32 L32 61 L9 32 Z" fill="#c62252"/>`,
-  paus: () => `
-    <circle cx="32" cy="18" r="12" fill="${escuro}"/><circle cx="16" cy="38" r="12" fill="${escuro}"/>
-    <circle cx="48" cy="38" r="12" fill="${escuro}"/>
-    <path d="M27 40 L24 60 L40 60 L37 40 Z" fill="${escuro}"/>`,
+  espadas: (cor) => `<path d="M32 4 C32 4 8 22 8 36 A12 12 0 0 0 28 44 L24 60 L40 60 L36 44 A12 12 0 0 0 56 36 C56 22 32 4 32 4 Z" fill="${cor || escuro}"/>`,
+  copas: (cor) => `<path d="M32 58 C32 58 4 38 4 22 A14 14 0 0 1 32 16 A14 14 0 0 1 60 22 C60 38 32 58 32 58 Z" fill="${cor || '#c62252'}"/>`,
+  ouros: (cor) => `<path d="M32 3 L55 32 L32 61 L9 32 Z" fill="${cor || '#c62252'}"/>`,
+  paus: (cor) => `
+    <circle cx="32" cy="18" r="12" fill="${cor || escuro}"/><circle cx="16" cy="38" r="12" fill="${cor || escuro}"/>
+    <circle cx="48" cy="38" r="12" fill="${cor || escuro}"/>
+    <path d="M27 40 L24 60 L40 60 L37 40 Z" fill="${cor || escuro}"/>`,
   // Ficha de aposta, usada na mesa.
   ficha: (cor) => `
     <circle cx="32" cy="32" r="26" fill="${cor}"/>

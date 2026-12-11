@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   GAMES, GAME_IDS, LIMITE_REAL, bacValue, bancoPede, basicStrategy, bjValue, isBlackjack,
-  bananaFromChat, dynamicsCommand, dynamicsSnapshot, META, ordemPorPosicao,
+  armaDe, bananaFromChat, dynamicsCommand, dynamicsSnapshot, META, ordemPorPosicao,
   playBacaraCoup, rng, seatLayout, seatPlan, simulateLeg,
   settleDynamics, simulateClimb, simulateMines, simulatePenalties, simulateRace,
 } from '../docs/dynamics.js';
@@ -521,7 +521,7 @@ test('o teto de bananas por janela é respeitado, e zero libera geral', () => {
   const eu = { id: dyn.players[0].id, name: dyn.players[0].name };
   const alvo = dyn.players[1].numero;
   for (let i = 0; i < 3; i++) act(state, 'banana', { alvo }, eu, t);
-  assert.throws(() => act(state, 'banana', { alvo }, eu, t), /já jogou suas 3 bananas/);
+  assert.throws(() => act(state, 'banana', { alvo }, eu, t), /já jogou as suas 3 lamas/);
   assert.equal(dyn.corrida.bananas[1], 3);
 
   const livre = baseState(10);
@@ -627,4 +627,47 @@ test('a visão mostra a janela e os alvos de quem está correndo', () => {
   assert.equal(dynamicsSnapshot(state, eu, t).minhaBanana.restantes, 2);
   // Quem está só assistindo não recebe botão de banana.
   assert.equal(dynamicsSnapshot(state, { id: 'fora', name: 'Fora' }, t).minhaBanana, undefined);
+});
+
+test('cada pista tem a sua arma: lama no cavalo, banana no macaco', () => {
+  assert.equal(armaDe('corrida').nome, 'lama');
+  assert.equal(armaDe('escalada').nome, 'banana');
+  assert.equal(armaDe('corrida').comando, '!lama');
+
+  const pista = baseState(10);
+  const now = correr(pista, 6);
+  const t = ateAJanela(pista, now);
+  assert.equal(dynamicsSnapshot(pista, admin, t).corrida.arma.nome, 'lama');
+  const eu = { id: pista.dynamics.players[0].id, name: pista.dynamics.players[0].name };
+  assert.equal(dynamicsSnapshot(pista, eu, t).minhaBanana.arma.nome, 'lama');
+
+  const cipo = baseState(10);
+  const now2 = Date.now();
+  act(cipo, 'criar', { game: 'escalada', lanes: 6, voltas: 3 }, admin, now2);
+  act(cipo, 'sortear', {}, admin, now2);
+  act(cipo, 'comecar', {}, admin, now2);
+  settleDynamics(cipo, now2 + cipo.dynamics.config.voltaSegundos * 1000 + 10);
+  assert.equal(dynamicsSnapshot(cipo, admin).corrida.arma.nome, 'banana');
+});
+
+test('o chat aceita banana, lama e bosta em qualquer pista', () => {
+  for (const palavra of ['banana', 'lama', 'bosta']) {
+    const state = baseState(10);
+    const now = correr(state, 6, { bananaMax: 0 });
+    const t = ateAJanela(state, now);
+    const quem = state.dynamics.players[0].id;
+    const alvo = state.dynamics.players[3].numero;
+    assert.equal(bananaFromChat(state, quem, `!${palavra} ${alvo}`, t), true, palavra);
+    assert.equal(state.dynamics.corrida.bananas[3], 1, palavra);
+  }
+});
+
+test('as duas pistas sorteiam quinze pessoas por padrão', () => {
+  for (const game of ['corrida', 'escalada']) {
+    assert.equal(GAMES[game].defaultSeats, 15, game);
+    const state = baseState(30);
+    act(state, 'criar', { game, lanes: GAMES[game].defaultSeats });
+    act(state, 'sortear');
+    assert.equal(state.dynamics.players.length, 15, game);
+  }
 });

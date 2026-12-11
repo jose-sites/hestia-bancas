@@ -96,7 +96,7 @@
 .dyn-aposta.punto { color: #a9d8ff; } .dyn-aposta.banco { color: #ffc2da; } .dyn-aposta.empate { color: var(--gold); }
 
 /* --------------------------------------------------------- sua vez */
-.dyn-me { position: sticky; bottom: .6rem; z-index: 3; display: grid; gap: .5rem; padding: .85rem 1rem;
+.dyn-me { position: sticky; bottom: .6rem; z-index: 3; display: grid; gap: .45rem; padding: .7rem .9rem;
   border: 1px solid var(--mint); border-radius: 16px; background: #15283bef;
   box-shadow: 0 16px 50px #000000aa; }
 .dyn-me-top { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
@@ -142,12 +142,14 @@
 .dyn-confronto .lado { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dyn-confronto .lado.passou { color: var(--mint); font-weight: 700; }
 .dyn-confronto .placar { font-variant-numeric: tabular-nums; font-weight: 800; color: var(--gold); }
-.dyn-mina { display: grid; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); gap: .35rem; }
+.dyn-mina { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: .35rem; }
 .dyn-pedra { display: grid; place-items: center; gap: .1rem; aspect-ratio: 1; border-radius: 12px;
   border: 1px solid var(--line); background: #231634; font-size: 1.3rem; }
 .dyn-pedra.ouro { border-color: var(--gold); background: #3a2a12; }
 .dyn-pedra.bomba { border-color: #ff8fa3; background: #3d1626; }
-.dyn-pedra small { font-size: .58rem; color: var(--muted); }
+.dyn-pedra small { font-size: .72rem; font-weight: 700; color: #e4d6f5; }
+.dyn-pedra .dyn-art { width: 70%; }
+.dyn-pedra .dyn-art svg { width: 100%; height: auto; }
 
 /* --------------------------------------------------------- painel */
 .dyn-admin { display: grid; gap: .7rem; padding: 1rem; border-radius: 16px;
@@ -174,6 +176,8 @@
 .obs .dyn-empty { background: transparent; border: 0; }
 
 @media (max-width: 680px) {
+  .dyn-alvos { grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); max-height: 34vh; }
+  .dyn-alvos .button { font-size: .78rem; padding: .4rem .25rem; }
   .dyn-bac { grid-template-columns: 1fr; }
   .dyn-seats[data-filas] { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); }
   .dyn-card-face { width: 1.5rem; height: 2.15rem; font-size: .74rem; }
@@ -187,9 +191,12 @@
 
 
 /* Alvos da banana: muitos botões curtos, que precisam caber no celular. */
-.dyn-alvos { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: .35rem; }
+/* Com quinze na pista são catorze alvos: precisa caber sem engolir a corrida. */
+.dyn-alvos { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: .3rem; max-height: 27vh; overflow-y: auto; padding-right: .15rem; }
 .dyn-alvos .button { min-width: 0; justify-content: center; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; border-width: 2px; }
+  text-overflow: ellipsis; white-space: nowrap; border-width: 2px;
+  padding: .42rem .4rem; font-size: .84rem; }
 .dyn-alvos .button:disabled { opacity: .4; }
 .dyn-me-top strong { display: inline-flex; align-items: center; gap: .4rem; }
 

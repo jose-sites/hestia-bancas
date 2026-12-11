@@ -1,7 +1,7 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, META, PISTAS, cardFace, seatLayout, simulate, simulateLeg } from './dynamics.js?v=banana-1';
-import { ICONES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=banana-1';
+import { CORES, GAMES, GAME_IDS, META, PISTAS, cardFace, seatLayout, simulate, simulateLeg } from './dynamics.js?v=lama-1';
+import { ICONES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=lama-1';
 
 const NAIPE = { '♠': 'espadas', '♥': 'copas', '♦': 'ouros', '♣': 'paus' };
 const iconeDe = (game) => ICONES[game] || 'ficha';
@@ -167,14 +167,14 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
     roundRect(ctx, pistaX + 4, trilhaY - 2, Math.max(0, x - pistaX - 4), 5, 3);
     drawFigura(ctx, 'cavalo', dyn.players[i].cor || CORES[i % CORES.length], x, centro - 1,
       altura * 1.75, tempo + i * 90, progresso >= 1);
-    // Quantas bananas a pessoa está levando na janela aberta.
-    const levando = dyn.corrida?.naJanela?.[i] || 0;
-    if (levando > 0) {
-      drawArt(ctx, 'banana', '', x + 16, centro - altura * 0.42, 22);
-      ctx.fillStyle = '#ffd94a';
-      ctx.font = '800 12px system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText('x' + levando, x + 26, centro - altura * 0.42);
+    // Só na pista da própria pessoa, e só quando a munição acaba: um aviso
+    // curto em cima do cavalo. Contador de quantas levou poluía demais a tela.
+    if (dyn.me?.lugar === i && dyn.minhaBanana?.restantes === 0) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#9d8bb5';
+      ctx.font = `600 ${Math.min(11, altura * 0.33)}px system-ui, sans-serif`;
+      ctx.fillText(`acabou ${dyn.corrida?.arma?.artigo || 'a'} ${dyn.corrida?.arma?.nome || 'banana'}`,
+        x, centro - altura * 0.52);
     }
     // Colocação ao vivo.
     ctx.textAlign = 'left';
@@ -229,6 +229,13 @@ function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
     // Macaco.
     drawFigura(ctx, 'macaco', dyn.players[i].cor || CORES[i % CORES.length], x, y,
       Math.max(20, Math.min(52, colunaW * 1.1)), tempo + i * 110, progresso >= 1);
+    if (dyn.me?.lugar === i && dyn.minhaBanana?.restantes === 0) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#9d8bb5';
+      ctx.font = `600 ${Math.min(11, colunaW * 0.3)}px system-ui, sans-serif`;
+      ctx.fillText(`acabou ${dyn.corrida?.arma?.artigo || 'a'} ${dyn.corrida?.arma?.nome || 'banana'}`,
+        x, y - 18);
+    }
     // Número embaixo.
     ctx.fillStyle = '#cbbade';
     ctx.font = `800 ${Math.min(12, colunaW * 0.34)}px system-ui, sans-serif`;
@@ -496,7 +503,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
         const bomba = rodada.bombas.includes(casa);
         const quem = rodada.escolhas.filter(e => e.casa === casa);
         const pedra = create('div', undefined, 'dyn-pedra ' + (quem.length ? (bomba ? 'bomba' : 'ouro') : ''));
-        pedra.append(svgEl(quem.length ? (bomba ? 'bomba' : 'diamante') : 'pedra', undefined, 30));
+        pedra.append(svgEl(quem.length ? (bomba ? 'bomba' : 'diamante') : 'pedra', undefined, 54));
         pedra.append(create('small', quem.map(e => dyn.players[e.i]?.numero).join(' ') || ''));
         grade.append(pedra);
       }
@@ -530,10 +537,12 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
         caixa.dataset.vez = chave;
         caixa.dataset.texto = '';
         const topo = create('div', undefined, 'dyn-me-top');
+        const arma = banana.arma || { id: 'banana', nome: 'banana', plural: 'bananas', comando: '!banana' };
         const titulo = create('strong', banana.restantes === null
-          ? 'Jogue banana!'
-          : banana.restantes === 0 ? 'Suas bananas acabaram' : `Jogue banana — restam ${banana.restantes}`);
-        titulo.prepend(svgEl('banana', undefined, 22));
+          ? `Jogue ${arma.nome}!`
+          : banana.restantes === 0 ? `Suas ${arma.plural} acabaram`
+          : `Jogue ${arma.nome} — restam ${banana.restantes}`);
+        titulo.prepend(svgEl(arma.id, undefined, 22));
         topo.append(titulo, create('span', '', 'dyn-me-clock'));
         const barra = create('div', undefined, 'dyn-bar');
         barra.append(create('i'));
@@ -547,8 +556,9 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
           alvos.append(botao);
         }
         caixa.replaceChildren(topo, barra, alvos);
-        caixa.append(create('p', 'Pelo chat também vale: escreva !banana e o número. A Twitch recusa '
-          + 'mensagem repetida, então mude alguma palavra a cada vez, tipo "!banana 7 toma".', 'note muted'));
+        caixa.append(create('p', `Pelo chat também vale: escreva ${arma.comando} e o número. A Twitch `
+          + 'recusa mensagem repetida, então mude alguma palavra a cada vez, tipo '
+          + `"${arma.comando} 7 toma".`, 'note muted'));
       }
       const relogio = caixa.querySelector('.dyn-me-clock');
       if (relogio) relogio.textContent = clock(restante);
@@ -566,7 +576,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
         ? `Você está no lugar ${dyn.me.numero} com ${moeda(dyn.me.banca)} fichas. Aguarde sua vez.`
         : PISTAS.includes(dyn.game) && dyn.corrida
           ? `Você é o número ${dyn.me.numero}. Volta ${dyn.corrida.volta} de ${dyn.corrida.voltas} — `
-            + 'a janela de banana abre no fim da volta.'
+            + `a janela de ${dyn.corrida.arma?.nome || 'banana'} abre no fim da volta.`
           : `Você está no número ${dyn.me.numero}. Boa sorte!`;
       if (caixa.dataset.texto !== texto) {
         caixa.dataset.texto = texto;
@@ -649,13 +659,14 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
           refreshPanel?.();
         }, 'quiet');
         alvo.setAttribute('aria-pressed', String(id === escolha));
-        alvo.prepend(svgEl(iconeDe(id), undefined, 20));
+        alvo.prepend(svgEl(iconeDe(id), '#e8dcff', 20));
         escolhas.append(alvo);
       }
       partes.push(escolhas, create('p', GAMES[escolha].resumo, 'note muted'));
       if (PISTAS.includes(escolha)) {
-        partes.push(create('p', 'Entre as voltas abre uma janela em que quem está correndo joga banana '
-          + 'nos outros, pelo botão no celular ou com "!banana 7" no chat. Zero bananas por janela '
+        const arma = escolha === 'corrida' ? 'lama' : 'banana';
+        partes.push(create('p', `Entre as voltas abre uma janela em que quem está correndo joga ${arma} `
+          + `nos outros, pelo botão no celular ou com "!${arma} 7" no chat. Zero por janela `
           + 'significa sem limite.', 'note muted'));
       }
       const form = create('form', undefined, 'controls');
@@ -671,8 +682,9 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       if (PISTAS.includes(escolha)) {
         campo('Voltas', 'voltas', { type: 'number', min: 1, max: 10, value: 3 });
         campo('Segundos por volta', 'voltaSegundos', { type: 'number', min: 3, max: 60, value: 8 });
-        campo('Janela de banana (s)', 'janelaSegundos', { type: 'number', min: 5, max: 120, value: 20 });
-        campo('Bananas por janela', 'bananaMax', { type: 'number', min: 0, max: 50, value: 3 });
+        campo('Janela entre voltas (s)', 'janelaSegundos', { type: 'number', min: 5, max: 120, value: 20 });
+        campo(escolha === 'corrida' ? 'Lamas por janela' : 'Bananas por janela',
+          'bananaMax', { type: 'number', min: 0, max: 50, value: 3 });
       }
       if (['blackjack', 'bacara'].includes(escolha)) {
         campo('Mãos', 'rounds', { type: 'number', min: 1, max: 20, value: 3 });
@@ -863,14 +875,14 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       `pódio de ${dyn.config.podium}`,
       ...(['blackjack', 'bacara'].includes(dyn.game) && dyn.phase !== 'lobby' ? [`mão ${dyn.roundNo}/${dyn.config.rounds}`] : []),
       ...(dyn.corrida ? [dyn.corrida.fase === 'janela'
-        ? `janela de banana · volta ${dyn.corrida.volta}`
+        ? `janela de ${dyn.corrida.arma?.nome || 'banana'} · volta ${dyn.corrida.volta}`
         : `volta ${dyn.corrida.volta}/${dyn.corrida.voltas}`] : []),
     ];
     if (selos.dataset.chave !== rotulos.join('|')) {
       selos.dataset.chave = rotulos.join('|');
       selos.replaceChildren(...rotulos.map((texto, i) => {
         const selo = create('span', texto, 'dyn-badge' + (i === 1 && dyn.phase === 'running' ? ' live' : ''));
-        if (i === 0) selo.prepend(svgEl(iconeDe(dyn.game), undefined, 15));
+        if (i === 0) selo.prepend(svgEl(iconeDe(dyn.game), '#e8dcff', 15));
         return selo;
       }));
     }
