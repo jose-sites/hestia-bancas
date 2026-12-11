@@ -1,9 +1,8 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, cardFace, seatLayout, simulate } from './dynamics.js?v=sprites-1';
-import { ICONES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=sprites-1';
+import { CORES, GAMES, GAME_IDS, META, PISTAS, simulateLeg } from './dynamics.js?v=quatro-pistas-1';
+import { ICONES, SPRITES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=quatro-pistas-1';
 
-const NAIPE = { '♠': 'espadas', '♥': 'copas', '♦': 'ouros', '♣': 'paus' };
 const iconeDe = (game) => ICONES[game] || 'ficha';
 
 const $ = (id) => document.getElementById(id);
@@ -27,48 +26,29 @@ function clock(ms) {
   return `${String(Math.floor(segundos / 60)).padStart(2, '0')}:${String(segundos % 60).padStart(2, '0')}`;
 }
 
-const moeda = (valor) => Number(valor || 0).toLocaleString('pt-BR');
-
-// ------------------------------------------------------------------ cartas
-
-function cardEl(card, grande = false) {
-  if (!card) {
-    const tapada = create('span', '?', 'dyn-card-face tapada' + (grande ? ' grande' : ''));
-    tapada.setAttribute('aria-label', 'carta virada para baixo');
-    return tapada;
-  }
-  const { figura, naipe, vermelho } = cardFace(card);
-  const el = create('span', undefined, 'dyn-card-face' + (vermelho ? ' vermelho' : '') + (grande ? ' grande' : ''));
-  el.append(create('b', figura), svgEl(NAIPE[naipe], undefined, grande ? 15 : 11));
-  el.setAttribute('aria-label', figura + ' de ' + (NAIPE[naipe] || ''));
-  return el;
-}
-
-function handEl(cards, total, grande = false, tapadas = 0) {
-  const mao = create('div', undefined, 'dyn-hand');
-  for (const card of cards) mao.append(cardEl(card, grande));
-  for (let i = 0; i < tapadas; i++) mao.append(cardEl(null, grande));
-  if (total !== undefined && total !== null && cards.length) mao.append(create('span', String(total), 'dyn-total'));
-  return mao;
-}
 
 // --------------------------------------------------- animações em canvas
 
-const simCache = new Map();
-function getSim(dyn) {
-  const chave = `${dyn.game}:${dyn.seed}:${dyn.players.length}:${dyn.config.podium}`;
-  if (!simCache.has(chave)) {
-    simCache.set(chave, simulate(dyn.game, dyn.seed, dyn.players.length, dyn.config));
-    if (simCache.size > 8) simCache.delete(simCache.keys().next().value);
+// A volta atual, recalculada igual no navegador a partir do que o servidor manda.
+const legCache = new Map();
+function getLeg(dyn) {
+  const c = dyn.corrida;
+  if (!c) return null;
+  const chave = `${dyn.seed}:${c.volta}:${c.partidas.join(',')}:${(c.recebidas || []).join(',')}`;
+  if (!legCache.has(chave)) {
+    legCache.set(chave, simulateLeg(dyn.seed, c.volta, dyn.players.length,
+      c.partidas, c.recebidas || [], dyn.config));
+    if (legCache.size > 6) legCache.delete(legCache.keys().next().value);
   }
-  return simCache.get(chave);
+  return legCache.get(chave);
 }
 
-// Quanto da simulação já passou, de 0 a 1, pelo relógio do servidor.
-function simProgress(dyn, offset) {
-  if (!dyn.startedAt || !dyn.revealAt || dyn.revealAt <= dyn.startedAt) return 1;
-  const agora = Date.now() + offset;
-  return Math.min(1, Math.max(0, (agora - dyn.startedAt) / (dyn.revealAt - dyn.startedAt)));
+// Quanto da volta já passou. Na janela de banana todo mundo fica parado.
+function legProgress(dyn, offset) {
+  const c = dyn.corrida;
+  if (!c || c.fase !== 'correndo') return 1;
+  const span = Math.max(1, c.fim - c.inicio);
+  return Math.min(1, Math.max(0, (Date.now() + offset - c.inicio) / span));
 }
 
 function trackValue(linha, progresso) {
@@ -102,9 +82,23 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
   }
   const pistaX = 150;
   const pistaW = largura - pistaX - 48;
+  const espaco = dyn.corrida?.cenario === 'espaco';
   ctx.clearRect(0, 0, largura, total);
-  ctx.fillStyle = '#130c20';
+  ctx.fillStyle = espaco ? '#070512' : '#130c20';
   ctx.fillRect(0, 0, largura, total);
+  if (espaco) {
+    // Estrelas fixas, tiradas da própria semente, para não piscarem a cada quadro.
+    const estrela = rngLocal(dyn.seed || 1);
+    for (let e = 0; e < 90; e++) {
+      const ex = estrela() * largura;
+      const ey = estrela() * total;
+      const r = 0.6 + estrela() * 1.5;
+      ctx.fillStyle = `rgba(255,255,255,${0.2 + estrela() * 0.6})`;
+      ctx.beginPath();
+      ctx.arc(ex, ey, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   // Linha de chegada.
   ctx.fillStyle = '#ffffff12';
   for (let f = 0; f < 10; f++) {
@@ -123,8 +117,8 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
   for (let i = 0; i < count; i++) {
     const y = topo + i * altura;
     const centro = y + altura / 2;
-    const avanco = trackValue(sim.pista[i], progresso) / sim.meta;
-    ctx.fillStyle = i % 2 ? '#1a1128' : '#1e1430';
+    const avanco = trackValue(sim.pista[i], progresso) / META;
+    ctx.fillStyle = espaco ? (i % 2 ? '#0d0a1e' : '#120d26') : (i % 2 ? '#1a1128' : '#1e1430');
     ctx.fillRect(pistaX, y, pistaW + 6, altura - 2);
     // Nome e número.
     ctx.textAlign = 'right';
@@ -140,10 +134,20 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
     ctx.fillText(String(dyn.players[i].numero ?? i + 1), pistaX - 15, centro);
     // Rastro e cavalo.
     const x = pistaX + 4 + avanco * (pistaW - 10);
+    const trilhaY = centro + Math.min(11, altura * 0.33);
     ctx.fillStyle = (dyn.players[i].cor || CORES[i % CORES.length]) + '33';
-    roundRect(ctx, pistaX + 4, centro - 4, Math.max(0, x - pistaX - 4), 8, 4);
-    drawFigura(ctx, 'cavalo', dyn.players[i].cor || CORES[i % CORES.length], x, centro,
-      altura * 1.5, tempo + i * 90, progresso >= 1);
+    roundRect(ctx, pistaX + 4, trilhaY - 2, Math.max(0, x - pistaX - 4), 5, 3);
+    drawFigura(ctx, SPRITES[dyn.game] || 'cavalo', dyn.players[i].cor || CORES[i % CORES.length],
+      x, centro - 1, altura * 1.75, tempo + i * 90, progresso >= 1, altura * 1.25);
+    // Só na pista da própria pessoa, e só quando a munição acaba: um aviso
+    // curto em cima do cavalo. Contador de quantas levou poluía demais a tela.
+    if (dyn.me?.lugar === i && dyn.minhaBanana?.restantes === 0) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#9d8bb5';
+      ctx.font = `600 ${Math.min(11, altura * 0.33)}px system-ui, sans-serif`;
+      ctx.fillText(`acabou ${dyn.corrida?.arma?.artigo || 'a'} ${dyn.corrida?.arma?.nome || 'banana'}`,
+        x, centro - altura * 0.52);
+    }
     // Colocação ao vivo.
     ctx.textAlign = 'left';
     ctx.fillStyle = lugar.get(i) <= dyn.config.podium ? '#ffd58b' : '#6f5c8a';
@@ -155,7 +159,7 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
 function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
   const count = dyn.players.length;
   const largura = 1000;
-  const altura = 560;
+  const altura = 440;
   if (ctx.canvas.width !== largura || ctx.canvas.height !== altura) {
     ctx.canvas.width = largura;
     ctx.canvas.height = altura;
@@ -163,27 +167,44 @@ function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
   const colunaW = largura / count;
   const base = altura - 34;
   const topo = 40;
+  const lava = dyn.corrida?.cenario === 'lava';
   ctx.clearRect(0, 0, largura, altura);
-  ctx.fillStyle = '#130c20';
+  ctx.fillStyle = lava ? '#190a0a' : '#130c20';
   ctx.fillRect(0, 0, largura, altura);
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffd58b';
+  ctx.fillStyle = lava ? '#ffb08a' : '#ffd58b';
   ctx.font = '800 14px system-ui, sans-serif';
-  ctx.fillText('TOPO', largura / 2, 18);
-  drawArt(ctx, 'banana', '', largura / 2 - 44, 18, 26);
-  drawArt(ctx, 'banana', '', largura / 2 + 44, 18, 26);
+  ctx.fillText(lava ? 'SALVAÇÃO' : 'TOPO', largura / 2, 18);
+  if (!lava) {
+    drawArt(ctx, 'banana', '', largura / 2 - 44, 18, 26);
+    drawArt(ctx, 'banana', '', largura / 2 + 44, 18, 26);
+  }
   ctx.strokeStyle = '#ffd58b44';
   ctx.beginPath();
   ctx.moveTo(0, topo);
   ctx.lineTo(largura, topo);
   ctx.stroke();
+  // A lava cola no último sobrevivente em vez de subir no relógio. Assim ela
+  // está sempre na cola de alguém, e nunca engole quem ainda está na disputa.
+  let nivelLava = 0;
+  if (lava) {
+    const vivos = dyn.corrida.vivos || dyn.players.map((_, i) => i);
+    const alturas = vivos.map(i => base - (trackValue(sim.pista[i], progresso) / META) * (base - topo));
+    const ultimo = alturas.length ? Math.max(...alturas) : base;
+    const voltas = Math.max(1, dyn.corrida.voltas);
+    const andado = (dyn.corrida.volta - 1 + (dyn.corrida.fase === 'correndo' ? progresso : 1)) / voltas;
+    // Um piso que sobe com as voltas, para a lava avançar mesmo se ninguém subir.
+    nivelLava = Math.min(base + 10, Math.min(ultimo + 34, base - andado * (base - topo) * 0.55));
+  }
   for (let i = 0; i < count; i++) {
     const x = colunaW * (i + 0.5);
-    const avanco = trackValue(sim.pista[i], progresso) / sim.meta;
+    const avanco = trackValue(sim.pista[i], progresso) / META;
     const y = base - avanco * (base - topo);
+    const fora = (dyn.corrida?.eliminados || []).includes(i);
+    ctx.globalAlpha = fora ? 0.45 : 1;
     // Cipó.
-    ctx.strokeStyle = '#3a2a4e';
+    ctx.strokeStyle = lava ? '#4a2a22' : '#3a2a4e';
     ctx.lineWidth = Math.max(2, Math.min(6, colunaW * 0.08));
     ctx.beginPath();
     ctx.moveTo(x, base);
@@ -194,14 +215,53 @@ function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
     ctx.moveTo(x, base);
     ctx.lineTo(x, y);
     ctx.stroke();
-    // Macaco.
-    drawFigura(ctx, 'macaco', dyn.players[i].cor || CORES[i % CORES.length], x, y,
-      Math.max(18, Math.min(38, colunaW * 0.95)), tempo + i * 110, progresso >= 1);
+    // Macaco. Quem a lava pegou afunda nela, em vez de ficar boiando acima.
+    const yDesenho = fora ? Math.max(y, nivelLava + 14) : y;
+    drawFigura(ctx, SPRITES[dyn.game] || 'macaco', dyn.players[i].cor || CORES[i % CORES.length],
+      x, yDesenho, Math.max(20, Math.min(52, colunaW * 1.1)), tempo + i * 110, progresso >= 1,
+      Math.max(26, Math.min(64, colunaW * 1.5)));
+    if (dyn.me?.lugar === i && dyn.minhaBanana?.restantes === 0) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#9d8bb5';
+      ctx.font = `600 ${Math.min(11, colunaW * 0.3)}px system-ui, sans-serif`;
+      ctx.fillText(`acabou ${dyn.corrida?.arma?.artigo || 'a'} ${dyn.corrida?.arma?.nome || 'banana'}`,
+        x, y - 18);
+    }
     // Número embaixo.
     ctx.fillStyle = '#cbbade';
     ctx.font = `800 ${Math.min(12, colunaW * 0.34)}px system-ui, sans-serif`;
     ctx.fillText(String(dyn.players[i].numero ?? i + 1), x, base + 16);
+    ctx.globalAlpha = 1;
   }
+  // A lava vem por cima de tudo, senão os cipós apareceriam dentro dela.
+  if (lava) {
+    const brilho = ctx.createLinearGradient(0, nivelLava - 26, 0, altura);
+    brilho.addColorStop(0, '#ff6a1a');
+    brilho.addColorStop(0.25, '#e03a0c');
+    brilho.addColorStop(1, '#7c1407');
+    ctx.fillStyle = brilho;
+    ctx.beginPath();
+    ctx.moveTo(0, nivelLava);
+    for (let x = 0; x <= largura; x += 24) {
+      ctx.lineTo(x, nivelLava + Math.sin(x / 70 + Date.now() / 420) * 7);
+    }
+    ctx.lineTo(largura, altura);
+    ctx.lineTo(0, altura);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+// Gerador local, só para as estrelas do fundo não piscarem a cada quadro.
+function rngLocal(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 // ------------------------------------------------------------------ montagem
@@ -211,6 +271,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
   let offset = 0;
   let escolha = GAME_IDS[0];
   let stageVersion;
+  let legKey = '';
   let podiumVersion;
 
   function stopAnimation() {
@@ -221,291 +282,127 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
   // ---------------------------------------------------------- palco
   function renderStage(dyn, obs) {
     const palco = $('dyn-stage');
-    const simulada = ['corrida', 'escalada', 'futebol', 'mina'].includes(dyn.game);
-    const chave = JSON.stringify([dyn.game, dyn.phase, dyn.seed, dyn.players.length,
-      dyn.roundNo, dyn.tables?.map(t => [t.etapa, t.coup, t.turno, t.maos?.length,
-        t.maos?.map(m => [m.cards.length, m.estado, m.resultado]), t.dealer?.length, t.ultimo?.vencedor,
-        t.apostasFeitas, t.minhaAposta])]);
-    if (['corrida', 'escalada'].includes(dyn.game)) {
-      // Canvas: a animação roda sozinha, só recria quando a dinâmica muda.
-      if (chave !== stageVersion) {
-        stageVersion = chave;
+    const chave = JSON.stringify([dyn.game, dyn.phase, dyn.seed, dyn.players.length]);
+    if (PISTAS.includes(dyn.game)) {
+      const c = dyn.corrida;
+      if (!c) {
+        // O site é publicado pelo GitHub Pages e o Worker por deploy à parte.
+        // Se o Worker ainda estiver na versão antiga, ele não manda as voltas,
+        // e a pista ficaria em branco sem explicação nenhuma.
         stopAnimation();
-        palco.replaceChildren(create('canvas'));
-        const ctx = palco.firstChild.getContext('2d');
-        const sim = getSim(dyn);
-        const desenha = () => {
-          const progresso = simProgress(dyn, offset);
-          const tempo = Date.now() - (dyn.startedAt - offset);
-          if (dyn.game === 'corrida') drawRace(ctx, dyn, sim, progresso, tempo);
-          else drawClimb(ctx, dyn, sim, progresso, tempo);
-          if (progresso < 1) frame = requestAnimationFrame(desenha);
-          else frame = 0;
-        };
-        desenha();
-      } else if (!frame && simProgress(dyn, offset) < 1) {
-        const ctx = palco.querySelector('canvas')?.getContext('2d');
-        if (ctx) {
-          const sim = getSim(dyn);
-          const desenha = () => {
-            const progresso = simProgress(dyn, offset);
-            const tempo = Date.now() - (dyn.startedAt - offset);
-            if (dyn.game === 'corrida') drawRace(ctx, dyn, sim, progresso, tempo);
-            else drawClimb(ctx, dyn, sim, progresso, tempo);
-            if (progresso < 1) frame = requestAnimationFrame(desenha);
+        palco.dataset.jogo = '';
+        palco.replaceChildren(create('p',
+          'A corrida por voltas precisa do Worker atualizado. Rode o deploy do backend '
+          + 'para a pista aparecer.', 'dyn-aviso'));
+        palco.hidden = false;
+        return;
+      }
+      let tela = palco.querySelector('canvas');
+      if (!tela || palco.dataset.jogo !== dyn.game) {
+        stopAnimation();
+        tela = create('canvas');
+        palco.replaceChildren(tela);
+        palco.dataset.jogo = dyn.game;
+        legKey = '';
+      }
+      const ctx = tela.getContext('2d');
+      const sim = getLeg(dyn);
+      const pinta = () => {
+        const progresso = legProgress(dyn, offset);
+        const tempo = Date.now() - (c.inicio - offset);
+        if (dyn.corrida.rumo === 'horizontal') drawRace(ctx, dyn, sim, progresso, tempo);
+        else drawClimb(ctx, dyn, sim, progresso, tempo);
+        return progresso;
+      };
+      const chaveVolta = `${dyn.seed}:${c.volta}:${c.fase}`;
+      if (chaveVolta !== legKey) {
+        legKey = chaveVolta;
+        stopAnimation();
+      }
+      if (c.fase === 'correndo') {
+        // Volta rodando: anima quadro a quadro até chegar no fim da volta.
+        if (!frame) {
+          const laco = () => {
+            if (pinta() < 1) frame = requestAnimationFrame(laco);
             else frame = 0;
           };
-          desenha();
+          laco();
         }
-      }
-      palco.hidden = false;
-      return;
-    }
-    stopAnimation();
-    if (simulada) {
-      // Pênaltis e mina revelam por etapa, acompanhando o relógio.
-      const progresso = simProgress(dyn, offset);
-      const marca = Math.floor(progresso * 24);
-      if (chave + marca === stageVersion) { palco.hidden = false; return; }
-      stageVersion = chave + marca;
-      palco.replaceChildren(dyn.game === 'futebol' ? penaltyView(dyn, progresso) : minesView(dyn, progresso));
-      palco.hidden = false;
-      return;
-    }
-    if (chave === stageVersion) { palco.hidden = false; return; }
-    stageVersion = chave;
-    palco.replaceChildren(...(dyn.tables || []).map(table =>
-      dyn.game === 'blackjack' ? blackjackTable(dyn, table) : bacaraTable(dyn, table)));
-    palco.hidden = false;
-  }
-
-  // ---------------------------------------------------------- mesas
-  function seatCard(dyn, lugar, extra) {
-    const seat = create('div', undefined, 'dyn-seat' + (lugar.eu ? ' eu' : '') + (extra?.classe || ''));
-    const topo = create('div', undefined, 'dyn-hand');
-    const numero = create('span', String(lugar.numero ?? ''), 'dyn-seat-num');
-    numero.style.background = lugar.cor || '#c9b9db';
-    topo.append(numero);
-    seat.append(topo);
-    seat.append(create('span', lugar.eu ? 'VOCÊ' : lugar.name, 'dyn-seat-nome'));
-    if (extra?.mao) seat.append(extra.mao);
-    seat.append(create('span', moeda(lugar.banca) + ' fichas', 'dyn-seat-banca'));
-    if (extra?.tag) seat.append(create('span', extra.tag.texto, 'dyn-seat-tag ' + extra.tag.tipo));
-    return seat;
-  }
-
-  function blackjackTable(dyn, table) {
-    const felt = create('div', undefined, 'dyn-felt');
-    const regras = create('div', undefined, 'dyn-felt-rules');
-    regras.append(create('div', `Blackjack paga 3:2`));
-    regras.append(create('div', dyn.config.hitSoft17 ? 'Dealer pede no 17 leve' : 'Dealer para em todo 17'));
-    regras.append(create('div', `${dyn.config.decks} baralhos · ${table.cartasRestantes} cartas`));
-    felt.append(regras);
-    const dealer = create('div', undefined, 'dyn-dealer');
-    dealer.append(create('span', 'DEALER', 'dyn-dealer-label'));
-    dealer.append(handEl(table.dealer, table.dealerAberto ? table.dealerTotal : null, true,
-      table.dealerAberto ? 0 : 1));
-    if (!table.dealerAberto) dealer.append(create('span', 'A carta tapada abre quando todos jogarem.', 'dyn-seat-banca'));
-    felt.append(dealer);
-    const lugares = create('div', undefined, 'dyn-seats');
-    const layout = seatLayout(table.seats.length);
-    lugares.dataset.filas = String(Math.max(...layout.map(s => s.fila)) + 1);
-    const porLugar = new Map();
-    for (const mao of table.maos) {
-      if (!porLugar.has(mao.lugar)) porLugar.set(mao.lugar, []);
-      porLugar.get(mao.lugar).push(mao);
-    }
-    table.seats.forEach((lugar, i) => {
-      const maos = porLugar.get(i) || [];
-      const vez = maos.some(m => m.indice === table.turno);
-      const caixa = create('div', undefined, 'dyn-hand');
-      for (const mao of maos) caixa.append(handEl(mao.cards, mao.total));
-      const resultado = maos.find(m => m.resultado)?.resultado;
-      const ganho = maos.reduce((soma, m) => soma + (m.ganho || 0), 0);
-      const aposta = maos.reduce((soma, m) => soma + (m.aposta || 0), 0);
-      const tag = table.etapa === 'resultado' && resultado
-        ? { tipo: resultado, texto: resultado === 'blackjack' ? 'BLACKJACK +' + moeda(ganho - aposta)
-            : resultado === 'ganhou' ? '+' + moeda(ganho - aposta)
-            : resultado === 'empate' ? 'EMPATE'
-            : resultado === 'estourou' ? 'ESTOUROU' : '−' + moeda(aposta) }
-        : vez ? { tipo: 'empate', texto: 'JOGANDO' }
-        : maos.some(m => m.estado === 'estourou') ? { tipo: 'estourou', texto: 'ESTOUROU' }
-        : aposta ? { tipo: 'empate', texto: 'Aposta ' + moeda(aposta) } : null;
-      lugares.append(seatCard(dyn, lugar, { mao: caixa, tag,
-        classe: (vez ? ' vez' : '') + (maos.some(m => m.estado === 'estourou') ? ' perdeu' : '') }));
-    });
-    felt.append(lugares);
-    return felt;
-  }
-
-  function bacaraTable(dyn, table) {
-    const felt = create('div', undefined, 'dyn-felt');
-    const regras = create('div', undefined, 'dyn-felt-rules');
-    regras.append(create('div', 'Punto paga 1:1'));
-    regras.append(create('div', 'Banco paga 1:1 menos 5%'));
-    regras.append(create('div', 'Empate paga 8:1'));
-    felt.append(regras);
-    const ultimo = table.ultimo;
-    const caixas = create('div', undefined, 'dyn-bac');
-    for (const lado of ['punto', 'banco']) {
-      const venceu = ultimo && ultimo.vencedor === lado;
-      const empatou = ultimo && ultimo.vencedor === 'empate';
-      const box = create('div', undefined, `dyn-bac-box ${lado}${venceu ? ' venceu' : ''}${empatou ? ' empate' : ''}`);
-      box.append(create('h4', lado === 'punto' ? 'PUNTO' : 'BANCO'));
-      if (ultimo && table.etapa === 'resultado') {
-        box.append(handEl(lado === 'punto' ? ultimo.punto : ultimo.banco, undefined, true));
-        box.append(create('div', String(lado === 'punto' ? ultimo.totalPunto : ultimo.totalBanco), 'dyn-bac-pontos'));
       } else {
-        box.append(handEl([], undefined, true, 2));
-        box.append(create('div', '–', 'dyn-bac-pontos'));
+        // Janela de banana: todo mundo parado, mas os selos de banana mudam.
+        stopAnimation();
+        pinta();
       }
-      caixas.append(box);
+      palco.hidden = false;
+      return;
     }
-    felt.append(caixas);
-    if (ultimo && table.etapa === 'resultado') {
-      const texto = ultimo.vencedor === 'empate' ? 'EMPATE — Punto e Banco voltam para a mesa'
-        : `${ultimo.vencedor === 'punto' ? 'PUNTO' : 'BANCO'} venceu ${ultimo.totalPunto} a ${ultimo.totalBanco}${ultimo.natural ? ' (natural)' : ''}`;
-      felt.append(create('p', texto, 'dyn-dealer-label'));
-    } else {
-      felt.append(create('p', `Apostas na mesa: ${table.apostasFeitas} de ${table.seats.length}`, 'dyn-dealer-label'));
-    }
-    const lugares = create('div', undefined, 'dyn-seats');
-    const layout = seatLayout(table.seats.length);
-    lugares.dataset.filas = String(Math.max(...layout.map(s => s.fila)) + 1);
-    table.seats.forEach((lugar, i) => {
-      const minha = lugar.eu ? table.minhaAposta : '';
-      const apostou = table.etapa === 'resultado' ? ultimo?.detalhes?.[i] : null;
-      const tag = apostou?.aposta
-        ? { tipo: apostou.ganho > (apostou.valor || 0) ? 'ganhou' : apostou.ganho ? 'empate' : 'perdeu',
-            texto: `${apostou.aposta} ${apostou.ganho > (apostou.valor || 0) ? '+' + moeda(apostou.ganho - apostou.valor) : apostou.ganho ? 'devolvido' : '−' + moeda(apostou.valor)}` }
-        : minha ? { tipo: minha, texto: 'Você: ' + minha }
-        : table.etapa === 'apostas' ? { tipo: 'empate', texto: 'apostando…' } : null;
-      lugares.append(seatCard(dyn, lugar, { tag }));
-    });
-    felt.append(lugares);
-    return felt;
-  }
-
-  // ------------------------------------------------- pênaltis e mina
-  function penaltyView(dyn, progresso) {
-    const sim = getSim(dyn);
-    const caixa = create('div', undefined, 'dyn-bracket');
-    const fatiaGrupo = 0.55;
-    const grupo = create('div', undefined, 'dyn-fase');
-    const tituloGrupo = create('h4', 'FASE DE GRUPO · CINCO COBRANÇAS');
-    tituloGrupo.prepend(svgEl('bola', undefined, 15));
-    grupo.append(tituloGrupo);
-    const lista = create('div', undefined, 'dyn-grid');
-    const revelado = Math.min(5, Math.ceil(progresso / fatiaGrupo * 5));
-    const ordenado = [...sim.grupo].sort((a, b) => b.gols - a.gols || b.desempate - a.desempate);
-    for (const linha of (progresso >= fatiaGrupo ? ordenado : sim.grupo)) {
-      const player = dyn.players[linha.i];
-      const row = create('div', undefined, 'dyn-row');
-      const num = create('span', String(player.numero), 'num');
-      num.style.background = player.cor;
-      const chutes = create('div', undefined, 'dyn-chutes');
-      linha.chutes.forEach((chute, k) => {
-        chutes.append(create('i', undefined, k < revelado ? (chute.gol ? 'gol' : 'fora') : ''));
-      });
-      row.append(num, create('span', player.name, 'nome'), chutes,
-        create('span', `${linha.chutes.slice(0, revelado).filter(c => c.gol).length} gols`, 'val'));
-      lista.append(row);
-    }
-    grupo.append(lista);
-    caixa.append(grupo);
-    if (progresso > fatiaGrupo && sim.fases.length) {
-      const fases = Math.ceil((progresso - fatiaGrupo) / (1 - fatiaGrupo) * sim.fases.length);
-      sim.fases.slice(0, fases).forEach((confrontos) => {
-        const fase = create('div', undefined, 'dyn-fase');
-        fase.append(create('h4', `MATA-MATA · ${confrontos.length} ${confrontos.length === 1 ? 'DISPUTA' : 'DISPUTAS'}`));
-        for (const c of confrontos) {
-          const row = create('div', undefined, 'dyn-confronto');
-          const a = create('span', dyn.players[c.a]?.name || '—', 'lado' + (c.vencedor === c.a ? ' passou' : ''));
-          const b = create('span', c.b === null ? 'passou direto' : dyn.players[c.b]?.name || '—',
-            'lado' + (c.vencedor === c.b ? ' passou' : ''));
-          b.style.textAlign = 'right';
-          row.append(a, create('span', `${c.golsA} × ${c.golsB}`, 'placar'), b);
-          fase.append(row);
-        }
-        caixa.append(fase);
-      });
-    }
-    return caixa;
-  }
-
-  function minesView(dyn, progresso) {
-    const sim = getSim(dyn);
-    const caixa = create('div', undefined, 'dyn-bracket');
-    const quantas = Math.max(1, Math.ceil(progresso * sim.rodadas.length));
-    sim.rodadas.slice(0, quantas).forEach((rodada, r) => {
-      const fase = create('div', undefined, 'dyn-fase');
-      fase.append(create('h4', `RODADA ${r + 1} · ${rodada.escolhas.length} NA MINA`));
-      const grade = create('div', undefined, 'dyn-mina');
-      for (let casa = 0; casa < rodada.casas; casa++) {
-        const bomba = rodada.bombas.includes(casa);
-        const quem = rodada.escolhas.filter(e => e.casa === casa);
-        const pedra = create('div', undefined, 'dyn-pedra ' + (quem.length ? (bomba ? 'bomba' : 'ouro') : ''));
-        pedra.append(svgEl(quem.length ? (bomba ? 'bomba' : 'diamante') : 'pedra', undefined, 30));
-        pedra.append(create('small', quem.map(e => dyn.players[e.i]?.numero).join(' ') || ''));
-        grade.append(pedra);
-      }
-      fase.append(grade);
-      if (rodada.perdeu.length) {
-        fase.append(create('p', 'Saíram: ' + rodada.perdeu.map(i => dyn.players[i]?.name).join(', '), 'dyn-seat-banca'));
-      }
-      caixa.append(fase);
-    });
-    return caixa;
+    palco.hidden = true;
   }
 
   // ---------------------------------------------------------- sua vez
   function renderMe(dyn) {
     const caixa = $('dyn-me');
-    const vez = dyn.minhaVez;
     if (dyn.phase !== 'running' || !dyn.me) {
       caixa.hidden = true;
       caixa.replaceChildren();
       return;
     }
     caixa.hidden = false;
-    caixa.className = vez ? 'dyn-me' : 'dyn-waiting';
-    if (!vez) {
-      const texto = ['blackjack', 'bacara'].includes(dyn.game)
-        ? `Você está no lugar ${dyn.me.numero} com ${moeda(dyn.me.banca)} fichas. Aguarde sua vez.`
-        : `Você está no número ${dyn.me.numero}. Boa sorte!`;
-      if (caixa.dataset.texto !== texto) {
-        caixa.dataset.texto = texto;
-        caixa.replaceChildren(create('span', texto));
+
+    // Janela de banana: quem está na pista escolhe em quem jogar.
+    const banana = dyn.minhaBanana;
+    if (banana) {
+      caixa.className = 'dyn-me';
+      const restante = Math.max(0, banana.fim - (Date.now() + offset));
+      const chave = JSON.stringify([banana.restantes, banana.alvos.map(a => a.numero), banana.fim]);
+      if (caixa.dataset.vez !== chave) {
+        caixa.dataset.vez = chave;
+        caixa.dataset.texto = '';
+        const topo = create('div', undefined, 'dyn-me-top');
+        const arma = banana.arma || { id: 'banana', nome: 'banana', plural: 'bananas', comando: '!banana' };
+        const titulo = create('strong', banana.restantes === null
+          ? `Jogue ${arma.nome}!`
+          : banana.restantes === 0 ? `Suas ${arma.plural} acabaram`
+          : `Jogue ${arma.nome} — restam ${banana.restantes}`);
+        titulo.prepend(svgEl(arma.id, undefined, 22));
+        topo.append(titulo, create('span', '', 'dyn-me-clock'));
+        const barra = create('div', undefined, 'dyn-bar');
+        barra.append(create('i'));
+        const alvos = create('div', undefined, 'dyn-me-acoes dyn-alvos');
+        for (const alvo of banana.alvos) {
+          const botao = button(`${alvo.numero}. ${alvo.name}`, (evento) => {
+            perform({ type: 'dyn:banana', alvo: alvo.numero }, evento.currentTarget);
+          }, 'quiet');
+          botao.style.borderColor = alvo.cor || '';
+          if (banana.restantes === 0) botao.disabled = true;
+          alvos.append(botao);
+        }
+        caixa.replaceChildren(topo, barra, alvos);
+        caixa.append(create('p', `Pelo chat também vale: escreva ${arma.comando} e o número. A Twitch `
+          + 'recusa mensagem repetida, então mude alguma palavra a cada vez, tipo '
+          + `"${arma.comando} 7 toma".`, 'note muted'));
+      }
+      const relogio = caixa.querySelector('.dyn-me-clock');
+      if (relogio) relogio.textContent = clock(restante);
+      const barraCheia = caixa.querySelector('.dyn-bar i');
+      if (barraCheia) {
+        barraCheia.style.width =
+          Math.max(0, Math.min(100, restante / ((dyn.config.janelaSegundos || 20) * 1000) * 100)) + '%';
       }
       return;
     }
-    const restante = Math.max(0, vez.prazo - (Date.now() + offset));
-    const chaveVez = JSON.stringify([vez.opcoes, vez.total, vez.prazo]);
-    if (caixa.dataset.vez !== chaveVez) {
-      caixa.dataset.vez = chaveVez;
-      caixa.dataset.texto = '';
-      const topo = create('div', undefined, 'dyn-me-top');
-      topo.append(create('strong', dyn.game === 'bacara' ? 'Sua aposta!' : `Sua vez — você tem ${vez.total}`));
-      topo.append(create('span', '', 'dyn-me-clock'));
-      const barra = create('div', undefined, 'dyn-bar');
-      barra.append(create('i'));
-      const acoes = create('div', undefined, 'dyn-me-acoes');
-      const rotulos = { pedir: 'Pedir carta', parar: 'Parar', dobrar: 'Dobrar', dividir: 'Dividir',
-        punto: 'PUNTO', banco: 'BANCO', empate: 'EMPATE' };
-      for (const opcao of vez.opcoes) {
-        acoes.append(button(rotulos[opcao] || opcao, (event) => {
-          perform({ type: 'dyn:jogar', acao: opcao }, event.currentTarget);
-        }, opcao === 'parar' || opcao === 'banco' ? 'primary' : 'quiet'));
-      }
-      caixa.replaceChildren(topo, barra, acoes);
-      if (dyn.game === 'bacara') {
-        caixa.append(create('p', `Aposta de ${moeda(dyn.config.bet)} fichas. Banco paga 1:1 menos 5%, empate paga 8:1.`, 'note muted'));
-      }
+
+    // Fora da janela, só o lembrete de qual número a pessoa é.
+    caixa.className = 'dyn-waiting';
+    const texto = PISTAS.includes(dyn.game) && dyn.corrida
+      ? `Você é o número ${dyn.me.numero}. Volta ${dyn.corrida.volta} de ${dyn.corrida.voltas} — `
+        + `a janela de ${dyn.corrida.arma?.nome || 'banana'} abre no fim da volta.`
+      : `Você está no número ${dyn.me.numero}. Boa sorte!`;
+    if (caixa.dataset.texto !== texto) {
+      caixa.dataset.vez = '';
+      caixa.dataset.texto = texto;
+      caixa.replaceChildren(create('span', texto));
     }
-    const relogio = caixa.querySelector('.dyn-me-clock');
-    if (relogio) relogio.textContent = clock(restante);
-    const barra = caixa.querySelector('.dyn-bar i');
-    if (barra) barra.style.width = Math.max(0, Math.min(100, restante / (dyn.config.turnSeconds * 1000) * 100)) + '%';
   }
 
   // ---------------------------------------------------------- pódio
@@ -526,7 +423,6 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       const info = create('div');
       info.append(create('strong', vencedor.name));
       const detalhes = [];
-      if (['blackjack', 'bacara'].includes(dyn.game)) detalhes.push(`${moeda(vencedor.banca)} fichas`);
       if (vencedor.premio) detalhes.push(vencedor.premio);
       info.append(create('span', detalhes.join(' · ') || 'Pódio da dinâmica'));
       linha.append(info);
@@ -554,10 +450,16 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
           refreshPanel?.();
         }, 'quiet');
         alvo.setAttribute('aria-pressed', String(id === escolha));
-        alvo.prepend(svgEl(iconeDe(id), undefined, 20));
+        alvo.prepend(svgEl(iconeDe(id), '#e8dcff', 20));
         escolhas.append(alvo);
       }
       partes.push(escolhas, create('p', GAMES[escolha].resumo, 'note muted'));
+      if (PISTAS.includes(escolha)) {
+        const arma = escolha === 'corrida' ? 'lama' : 'banana';
+        partes.push(create('p', `Entre as voltas abre uma janela em que quem está correndo joga ${arma} `
+          + `nos outros, pelo botão no celular ou com "!${arma} 7" no chat. Zero por janela `
+          + 'significa sem limite.', 'note muted'));
+      }
       const form = create('form', undefined, 'controls');
       const campo = (rotulo, nome, atributos) => {
         const label = create('label', rotulo);
@@ -568,22 +470,12 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       };
       campo('Quantas pessoas', 'lanes', { type: 'number', min: 2, max: 30, value: GAMES[escolha].defaultSeats });
       campo('Pódio', 'podium', { type: 'number', min: 1, max: 10, value: 3 });
-      if (['blackjack', 'bacara'].includes(escolha)) {
-        campo('Mãos', 'rounds', { type: 'number', min: 1, max: 20, value: 3 });
-        campo('Banca inicial', 'banca', { type: 'number', min: 100, max: 100000, value: 1000 });
-        campo('Aposta por mão', 'bet', { type: 'number', min: 10, max: 1000, value: 100 });
-        campo('Prazo da jogada (s)', 'turnSeconds', { type: 'number', min: 8, max: 120, value: 25 });
-        const mesaLabel = create('label', 'Formato da mesa');
-        const mesaSelect = create('select');
-        mesaSelect.name = 'mesa';
-        for (const [valor, texto] of [['unica', `Mesa única (todos juntos)`],
-          ['cassino', `Mesas de cassino (até ${escolha === 'blackjack' ? 7 : 14} por mesa)`]]) {
-          const opcao = create('option', texto);
-          opcao.value = valor;
-          mesaSelect.append(opcao);
-        }
-        mesaLabel.append(mesaSelect);
-        form.append(mesaLabel);
+      if (PISTAS.includes(escolha)) {
+        campo('Voltas', 'voltas', { type: 'number', min: 1, max: 10, value: 3 });
+        campo('Segundos por volta', 'voltaSegundos', { type: 'number', min: 3, max: 60, value: 8 });
+        campo('Janela entre voltas (s)', 'janelaSegundos', { type: 'number', min: 5, max: 120, value: 20 });
+        campo(escolha === 'corrida' ? 'Lamas por janela' : 'Bananas por janela',
+          'bananaMax', { type: 'number', min: 0, max: 50, value: 3 });
       }
       const visLabel = create('label', 'Quem vê');
       const visSelect = create('select');
@@ -669,26 +561,12 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
             (event) => perform({ type: 'dyn:remover', id: player.id }, event.currentTarget)));
         }
         partes.push(create('p', 'Clique num nome para tirar da dinâmica:', 'note muted'), roster);
-        if (dyn.admin?.plano?.length > 1) {
-          partes.push(create('p', `Serão ${dyn.admin.plano.length} mesas: ${dyn.admin.plano.join(' + ')} lugares.`, 'note muted'));
-        }
         partes.push(button('Começar agora', (event) => perform({ type: 'dyn:comecar' }, event.currentTarget), 'primary'));
       }
     } else if (dyn.phase === 'running') {
       const acoes = create('div', undefined, 'controls');
-      if (['blackjack', 'bacara'].includes(dyn.game)) {
-        partes.push(create('p', `Mão ${dyn.roundNo} de ${dyn.config.rounds}.`, 'note muted'));
-        const todasProntas = dyn.tables.every(t => t.etapa === 'resultado');
-        if (todasProntas) {
-          acoes.append(button(dyn.roundNo >= dyn.config.rounds ? 'Fechar e mostrar o pódio' : 'Próxima mão',
-            (event) => perform({ type: 'dyn:proxima' }, event.currentTarget), 'primary'));
-        } else {
-          acoes.append(button('Acelerar (joga automático quem falta)',
-            (event) => perform({ type: 'dyn:forcar' }, event.currentTarget), 'quiet'));
-        }
-      } else {
-        acoes.append(button('Pular animação', (event) => perform({ type: 'dyn:forcar' }, event.currentTarget), 'quiet'));
-      }
+      acoes.append(button(PISTAS.includes(dyn.game) ? 'Pular esta volta' : 'Pular animação',
+        (event) => perform({ type: 'dyn:forcar' }, event.currentTarget), 'quiet'));
       acoes.append(button('Encerrar já no pódio', (event) => perform({ type: 'dyn:encerrar' }, event.currentTarget), 'quiet'));
       acoes.append(button('Cancelar', (event) => perform({ type: 'dyn:cancelar' }, event.currentTarget), 'quiet danger'));
       partes.push(acoes);
@@ -737,8 +615,6 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
     if (dyn?.serverTime) offset = dyn.serverTime - Date.now();
     const visivel = dyn && dyn.visivel !== false && ['lobby', 'running', 'done'].includes(dyn.phase);
     $('dyn-head').hidden = obs;
-    const aviso = $('dyn-producao');
-    if (aviso) aviso.hidden = !(emProducao && admin) || obs;
     $('dyn-empty').hidden = Boolean(visivel);
     if (!visivel) {
       stopAnimation();
@@ -757,13 +633,15 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       dyn.phase === 'lobby' ? 'Montando a mesa' : dyn.phase === 'running' ? 'Ao vivo' : 'Encerrada',
       `${dyn.players.length} ${dyn.players.length === 1 ? 'pessoa' : 'pessoas'}`,
       `pódio de ${dyn.config.podium}`,
-      ...(['blackjack', 'bacara'].includes(dyn.game) && dyn.phase !== 'lobby' ? [`mão ${dyn.roundNo}/${dyn.config.rounds}`] : []),
+      ...(dyn.corrida ? [dyn.corrida.fase === 'janela'
+        ? `janela de ${dyn.corrida.arma?.nome || 'banana'} · volta ${dyn.corrida.volta}`
+        : `volta ${dyn.corrida.volta}/${dyn.corrida.voltas}`] : []),
     ];
     if (selos.dataset.chave !== rotulos.join('|')) {
       selos.dataset.chave = rotulos.join('|');
       selos.replaceChildren(...rotulos.map((texto, i) => {
         const selo = create('span', texto, 'dyn-badge' + (i === 1 && dyn.phase === 'running' ? ' live' : ''));
-        if (i === 0) selo.prepend(svgEl(iconeDe(dyn.game), undefined, 15));
+        if (i === 0) selo.prepend(svgEl(iconeDe(dyn.game), '#e8dcff', 15));
         return selo;
       }));
     }

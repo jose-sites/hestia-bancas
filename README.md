@@ -50,28 +50,42 @@ Em cada rodada, a primeira roleta sorteia com chances iguais entre todas as cont
 
 ## Dinâmicas
 
-A página **Dinâmicas** abre uma sala com seis jogos. Quem participa sai do sorteio entre os aprovados da rodada atual, ou de uma lista de nomes digitada para testar.
+A página **Dinâmicas** abre uma sala com as pistas da live. Quem participa sai do sorteio entre os aprovados da rodada atual, ou de uma lista de nomes digitada para testar.
 
-| Dinâmica | Quem vê por padrão | Como termina |
+| Dinâmica | Arma entre as voltas | Como termina |
 | --- | --- | --- |
-| 🐎 Corrida de Cavalos | só a apresentadora e o OBS | os primeiros a cruzar a linha |
-| 🐒 Escalada do Macaco | só a apresentadora e o OBS | os primeiros a chegar no topo |
-| ⚽ Disputa de Pênaltis | só a apresentadora e o OBS | grupo de cinco cobranças e mata-mata |
-| 💎 Mina de Ouro | só a apresentadora e o OBS | os últimos de pé |
-| 🃏 Blackjack | todo mundo no site | maior banca depois das mãos |
-| 🎴 Bacará | todo mundo no site | maior banca depois das mãos |
+| 🐎 Corrida de Cavalos | lama | os primeiros a cruzar a linha |
+| 🚀 Corrida Espacial | meteoro | os primeiros a cruzar a linha |
+| 🐒 Escalada do Macaco | banana | os primeiros a chegar no topo |
+| 🌋 Fuga da Lava | pedra | **a lava engole os últimos a cada volta** |
+
+Todas aparecem só para a apresentadora, para a janela do OBS e para quem está na pista —
+quem está correndo precisa ver a corrida para escolher o alvo no celular.
+
+A **Fuga da Lava** é a única com eliminação: no fim de cada volta a lava sobe e engole quem
+está mais atrás. As eliminações são repartidas pelas voltas configuradas, então quinze
+pessoas em três voltas não viram quinze voltas. Quem a lava pega para de subir, não pode
+mais jogar pedra e não pode mais ser alvo.
 
 A visibilidade de cada dinâmica pode ser trocada no controle. O tamanho do pódio e os prêmios de cada posição (por exemplo `Banca dobrada, 30 reais, 20 reais`) são configurados ao criar.
 
-### Mesas de 3 a 30 lugares
+### Corrida e escalada por voltas
 
-**Mesa única** monta exatamente o número de lugares sorteados: 3, 6, 7, 8, 9, 10, 11 e assim por diante até 30, numa mesa que cresce em filas. **Mesas de cassino** respeita o limite real do jogo — sete lugares no blackjack, quatorze no bacará — e divide o pessoal em mesas paralelas equilibradas. Com 25 pessoas no blackjack, por exemplo, saem mesas de 7, 6, 6 e 6.
+As duas pistas correm em voltas. No fim de cada volta os bichos param e abre uma janela em
+que **quem está na pista** joga no adversário: lama na corrida, banana na escalada. Quem
+leva anda menos na volta seguinte, então o chat muda o resultado de verdade.
 
-### Jogadas pelo celular
+Dá para jogar de dois jeitos, com a mesma regra: pelo botão no celular de quem está
+correndo, que não tem atraso nenhum, ou escrevendo `!lama 7` no chat da Twitch. O comando
+aceita qualquer texto depois do número de propósito, porque a Twitch recusa duas mensagens
+iguais do mesmo usuário em trinta segundos — então `!lama 7 toma` precisa valer.
 
-No blackjack e no bacará, cada pessoa abre o site no celular e vê os próprios botões: **Pedir carta, Parar, Dobrar e Dividir** no blackjack, **Punto, Banco e Empate** no bacará. Quem não responde dentro do prazo entra no automático pela estratégia básica e passa a jogar sozinho nas mãos seguintes, para a mesa não travar. Cada mão também tem um teto de tempo próprio: mesmo com trinta pessoas ausentes, nenhuma mão passa de cerca de setenta e cinco segundos.
+O padrão é três voltas de oito segundos, janela de vinte segundos e três arremessos por
+pessoa por janela. Zero arremessos no painel significa sem limite. Tudo isso se ajusta ao
+criar a dinâmica.
 
-As regras seguem o cassino de verdade. Blackjack paga 3:2, o dealer para em todo 17 (ou pede no 17 leve, se marcado), e a carta tapada só aparece depois que todo mundo joga. O bacará usa a tabela oficial da terceira carta do Punto Banco: Punto pede com 0 a 5 e para com 6 ou 7; Banco decide pelo próprio total e pela carta que Punto tirou. Banco paga 1:1 menos a comissão de 5%, Punto paga 1:1 e Empate paga 8:1 devolvendo as apostas de Punto e Banco.
+A janela de vinte segundos existe por um motivo: a Twitch entrega a live com cinco a vinte
+segundos de atraso, e numa corrida contínua quem assiste erraria o tempo inteiro.
 
 ### Tela do OBS
 
