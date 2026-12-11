@@ -12,9 +12,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=dinamicas-1">
-  <link rel="stylesheet" href="./dynamics.css?v=dinamicas-1">
-  <script src="./app.js?v=dinamicas-1" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=dinamicas-3">
+  <link rel="stylesheet" href="./dynamics.css?v=dinamicas-3">
+  <script src="./app.js?v=dinamicas-3" type="module"></script>
 </head>
 <body>
   <header class="topbar">
@@ -80,16 +80,27 @@
       <div id="history-list" class="history"></div>
       <button id="history-more" type="button" class="button quiet" hidden>Mostrar mais</button>
     </section>
-    <section id="dinamicas" class="dyn" aria-labelledby="dyn-title" hidden>
+    <!-- data-sala="producao" mostra o cartão EM PRODUÇÃO para o público.
+         Troque para data-sala="aberta" quando quiser liberar a sala.
+         A conta hestiafps_ enxerga a sala de verdade nos dois casos. -->
+    <section id="dinamicas" class="dyn" data-sala="producao" aria-labelledby="dyn-title" hidden>
+      <div class="dynamics-hold" id="dyn-hold" hidden>
+        <div class="dynamics-hold-card">
+          <span class="eyebrow">SALA DE DINÂMICAS</span>
+          <h1 id="dynamics-hold-title">EM PRODUÇÃO</h1>
+          <p>Os jogos estão sendo desenvolvidos. A sala vai abrir quando estiver pronta.</p>
+          <a class="button quiet" href="#inicio">Voltar à roleta</a>
+        </div>
+      </div>
       <div class="dyn-head" id="dyn-head">
         <div><span class="eyebrow">SALA DE DINÂMICAS</span><h2 id="dyn-title">Dinâmicas da live</h2><p class="dyn-sub" id="dyn-sub">Mesas de cartas aparecem para todo mundo. Corrida, escalada, pênaltis e mina aparecem na tela da live.</p></div>
         <div class="dyn-badges" id="dyn-badges"></div>
       </div>
+      <p class="dyn-producao" id="dyn-producao" hidden>Sala fechada ao público: só você está vendo isto. Para liberar, troque <code>data-sala="producao"</code> por <code>data-sala="aberta"</code> em <code>docs/index.html</code>.</p>
       <div class="dyn-empty" id="dyn-empty"></div>
       <div class="dyn-stage" id="dyn-stage" aria-live="polite" hidden></div>
       <div id="dyn-me" hidden></div>
       <div class="dyn-podium" id="dyn-podium" hidden></div>
-      <div class="dyn-admin" id="dyn-admin" hidden></div>
       <div class="dyn-log" id="dyn-log" aria-label="Últimas jogadas" hidden></div>
     </section>
     <footer><span><b>HESTIA BANCAS</b> · @hestiafps_</span><span id="mode-label" class="muted"></span></footer>

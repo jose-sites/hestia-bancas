@@ -1,6 +1,10 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, cardFace, seatLayout, simulate } from './dynamics.js?v=dyn-1';
+import { CORES, GAMES, GAME_IDS, cardFace, seatLayout, simulate } from './dynamics.js?v=dinamicas-3';
+import { ICONES, drawArt, preloadArt, svgEl } from './dynamics-art.js?v=dinamicas-3';
+
+const NAIPE = { '♠': 'espadas', '♥': 'copas', '♦': 'ouros', '♣': 'paus' };
+const iconeDe = (game) => ICONES[game] || 'ficha';
 
 const $ = (id) => document.getElementById(id);
 
@@ -34,7 +38,9 @@ function cardEl(card, grande = false) {
     return tapada;
   }
   const { figura, naipe, vermelho } = cardFace(card);
-  const el = create('span', figura + naipe, 'dyn-card-face' + (vermelho ? ' vermelho' : '') + (grande ? ' grande' : ''));
+  const el = create('span', undefined, 'dyn-card-face' + (vermelho ? ' vermelho' : '') + (grande ? ' grande' : ''));
+  el.append(create('b', figura), svgEl(NAIPE[naipe], undefined, grande ? 15 : 11));
+  el.setAttribute('aria-label', figura + ' de ' + (NAIPE[naipe] || ''));
   return el;
 }
 
@@ -104,11 +110,12 @@ function drawRace(ctx, dyn, sim, progresso) {
   for (let f = 0; f < 10; f++) {
     ctx.fillRect(pistaX + pistaW + 6, topo + f * (count * altura / 10), 10, count * altura / 20);
   }
-  ctx.font = '700 13px system-ui, sans-serif';
   ctx.textBaseline = 'middle';
+  drawArt(ctx, 'bandeira', '#f3eaff', pistaX + pistaW - 4, 18, 26);
+  ctx.font = '700 13px system-ui, sans-serif';
   ctx.fillStyle = '#b9abc9';
-  ctx.textAlign = 'left';
-  ctx.fillText('CHEGADA', pistaX + pistaW - 54, 18);
+  ctx.textAlign = 'right';
+  ctx.fillText('CHEGADA', pistaX + pistaW - 20, 18);
   const classificacao = dyn.players
     .map((p, i) => ({ i, pos: trackValue(sim.pista[i], progresso) }))
     .sort((a, b) => b.pos - a.pos);
@@ -135,10 +142,7 @@ function drawRace(ctx, dyn, sim, progresso) {
     const x = pistaX + 4 + avanco * (pistaW - 10);
     ctx.fillStyle = (dyn.players[i].cor || CORES[i % CORES.length]) + '33';
     roundRect(ctx, pistaX + 4, centro - 4, Math.max(0, x - pistaX - 4), 8, 4);
-    ctx.fillStyle = dyn.players[i].cor || CORES[i % CORES.length];
-    roundRect(ctx, x - 7, centro - 7, 15, 14, 5);
-    ctx.font = '12px system-ui, sans-serif';
-    ctx.fillText('🐎', x + 1, centro);
+    drawArt(ctx, 'cavalo', dyn.players[i].cor || CORES[i % CORES.length], x, centro, altura * 1.5);
     // Colocação ao vivo.
     ctx.textAlign = 'left';
     ctx.fillStyle = lugar.get(i) <= dyn.config.podium ? '#ffd58b' : '#6f5c8a';
@@ -165,7 +169,9 @@ function drawClimb(ctx, dyn, sim, progresso) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd58b';
   ctx.font = '800 14px system-ui, sans-serif';
-  ctx.fillText('🍌 TOPO 🍌', largura / 2, 18);
+  ctx.fillText('TOPO', largura / 2, 18);
+  drawArt(ctx, 'banana', '', largura / 2 - 44, 18, 26);
+  drawArt(ctx, 'banana', '', largura / 2 + 44, 18, 26);
   ctx.strokeStyle = '#ffd58b44';
   ctx.beginPath();
   ctx.moveTo(0, topo);
@@ -188,10 +194,7 @@ function drawClimb(ctx, dyn, sim, progresso) {
     ctx.lineTo(x, y);
     ctx.stroke();
     // Macaco.
-    ctx.fillStyle = dyn.players[i].cor || CORES[i % CORES.length];
-    roundRect(ctx, x - 9, y - 9, 18, 18, 6);
-    ctx.font = `${Math.min(15, colunaW * 0.5)}px system-ui, sans-serif`;
-    ctx.fillText('🐒', x, y);
+    drawArt(ctx, 'macaco', dyn.players[i].cor || CORES[i % CORES.length], x, y, Math.max(18, Math.min(38, colunaW * 0.95)));
     // Número embaixo.
     ctx.fillStyle = '#cbbade';
     ctx.font = `800 ${Math.min(12, colunaW * 0.34)}px system-ui, sans-serif`;
@@ -201,11 +204,10 @@ function drawClimb(ctx, dyn, sim, progresso) {
 
 // ------------------------------------------------------------------ montagem
 
-export function mountDynamics({ perform, toast }) {
+export function mountDynamics({ perform, toast, refreshPanel }) {
   let frame = 0;
   let offset = 0;
   let escolha = GAME_IDS[0];
-  let adminVersion;
   let stageVersion;
   let podiumVersion;
 
@@ -386,7 +388,9 @@ export function mountDynamics({ perform, toast }) {
     const caixa = create('div', undefined, 'dyn-bracket');
     const fatiaGrupo = 0.55;
     const grupo = create('div', undefined, 'dyn-fase');
-    grupo.append(create('h4', 'FASE DE GRUPO · CINCO COBRANÇAS'));
+    const tituloGrupo = create('h4', 'FASE DE GRUPO · CINCO COBRANÇAS');
+    tituloGrupo.prepend(svgEl('bola', undefined, 15));
+    grupo.append(tituloGrupo);
     const lista = create('div', undefined, 'dyn-grid');
     const revelado = Math.min(5, Math.ceil(progresso / fatiaGrupo * 5));
     const ordenado = [...sim.grupo].sort((a, b) => b.gols - a.gols || b.desempate - a.desempate);
@@ -437,7 +441,7 @@ export function mountDynamics({ perform, toast }) {
         const bomba = rodada.bombas.includes(casa);
         const quem = rodada.escolhas.filter(e => e.casa === casa);
         const pedra = create('div', undefined, 'dyn-pedra ' + (quem.length ? (bomba ? 'bomba' : 'ouro') : ''));
-        pedra.append(create('span', quem.length ? (bomba ? '💥' : '💎') : '🪨'));
+        pedra.append(svgEl(quem.length ? (bomba ? 'bomba' : 'diamante') : 'pedra', undefined, 30));
         pedra.append(create('small', quem.map(e => dyn.players[e.i]?.numero).join(' ') || ''));
         grade.append(pedra);
       }
@@ -524,36 +528,29 @@ export function mountDynamics({ perform, toast }) {
       linha.append(info);
       return linha;
     });
-    caixa.replaceChildren(create('h3', `Pódio · ${dyn.nome}`), ...itens);
+    const titulo = create('h3', `Pódio · ${dyn.nome}`);
+    titulo.prepend(svgEl('trofeu', '#ffdc91', 22));
+    caixa.replaceChildren(titulo, ...itens);
   }
 
-  // ---------------------------------------------------------- painel
-  function renderAdmin(data) {
-    const caixa = $('dyn-admin');
-    if (!data?.viewer?.admin) {
-      caixa.hidden = true;
-      caixa.replaceChildren();
-      adminVersion = undefined;
-      return;
-    }
+  // ------------------------------------------- controle, dentro do Painel da live
+  // Devolve os pedaços do controle. Quem monta a caixa é o painel, em app.js,
+  // então o controle não existe mais na página pública de Dinâmicas.
+  function buildAdmin(data) {
+    if (!data?.viewer?.admin) return [];
     const dyn = data.dynamics;
     const aprovados = data.round?.roster?.length || 0;
-    const chave = JSON.stringify([escolha, dyn?.id, dyn?.phase, dyn?.players?.length, dyn?.roundNo,
-      dyn?.admin?.plano, dyn?.visibility, aprovados, dyn?.tables?.map(t => t.etapa)]);
-    if (chave === adminVersion) return;
-    adminVersion = chave;
-    caixa.hidden = false;
-    const partes = [create('h3', 'Controle das dinâmicas')];
+    const partes = [];
 
     if (!dyn || ['cancelled', 'done'].includes(dyn.phase)) {
       const escolhas = create('div', undefined, 'dyn-pick');
       for (const id of GAME_IDS) {
-        const alvo = button(`${GAMES[id].emoji} ${GAMES[id].nome}`, () => {
+        const alvo = button(GAMES[id].nome, () => {
           escolha = id;
-          adminVersion = undefined;
-          renderAdmin(data);
+          refreshPanel?.();
         }, 'quiet');
         alvo.setAttribute('aria-pressed', String(id === escolha));
+        alvo.prepend(svgEl(iconeDe(id), undefined, 20));
         escolhas.append(alvo);
       }
       partes.push(escolhas, create('p', GAMES[escolha].resumo, 'note muted'));
@@ -615,11 +612,10 @@ export function mountDynamics({ perform, toast }) {
         partes.push(create('p', `Última dinâmica: ${dyn.nome} com ${dyn.players.length} pessoas.`, 'note muted'));
         partes.push(button('Limpar a sala', (event) => perform({ type: 'dyn:limpar' }, event.currentTarget), 'quiet'));
       }
-      caixa.replaceChildren(...partes);
-      return;
+      return partes;
     }
 
-    partes.push(create('p', `${GAMES[dyn.game].emoji} ${dyn.nome} · ${dyn.players.length} pessoas · ${dyn.visibility === 'public' ? 'visível para todo mundo' : 'só você e o OBS'}`, 'note muted'));
+    partes.push(create('p', `${dyn.nome} · ${dyn.players.length} pessoas · ${dyn.visibility === 'public' ? 'visível para todo mundo' : 'só você e o OBS'}`, 'note muted'));
 
     // Link exclusivo da tela do OBS: inclui a chave que libera assistir sem sessão.
     if (dyn.admin?.chaveObs) {
@@ -693,28 +689,19 @@ export function mountDynamics({ perform, toast }) {
       acoes.append(button('Cancelar', (event) => perform({ type: 'dyn:cancelar' }, event.currentTarget), 'quiet danger'));
       partes.push(acoes);
     }
-    caixa.replaceChildren(...partes);
+    return partes;
   }
 
   // ---------------------------------------------------------- vazio
   function renderEmpty(data, admin) {
     const caixa = $('dyn-empty');
-    const chave = 'vazio:' + String(admin) + String(data?.dynamics?.phase || '');
+    const chave = 'vazio:' + String(admin);
     if (caixa.dataset.chave === chave) return;
     caixa.dataset.chave = chave;
-    const partes = [create('div', '🎲', 'emoji'), create('h3', 'NENHUMA DINÂMICA AGORA')];
+    const partes = [create('h3', 'NENHUMA DINÂMICA AGORA')];
     partes.push(create('p', admin
-      ? 'Escolha uma dinâmica no controle abaixo, sorteie as pessoas da rodada e comece.'
-      : 'Quando a Hestia abrir uma mesa de blackjack ou bacará, ela aparece aqui e você joga pelo celular.'));
-    const catalogo = create('div', undefined, 'dyn-catalog');
-    for (const id of GAME_IDS) {
-      const card = create('div', undefined, 'dyn-card');
-      const titulo = create('b');
-      titulo.append(create('span', GAMES[id].emoji), create('span', GAMES[id].nome));
-      card.append(titulo, create('span', GAMES[id].resumo));
-      catalogo.append(card);
-    }
-    partes.push(catalogo);
+      ? 'Abra o Painel da live, categoria Dinâmicas, para montar a próxima.'
+      : 'Quando a Hestia abrir uma mesa, ela aparece aqui.'));
     caixa.replaceChildren(...partes);
   }
 
@@ -727,9 +714,26 @@ export function mountDynamics({ perform, toast }) {
     }
     const dyn = data?.dynamics;
     const admin = Boolean(data?.viewer?.admin);
+    // Interruptor da sala, em docs/index.html: data-sala="producao" ou "aberta".
+    // Em produção o público vê o cartão EM PRODUÇÃO e a apresentadora continua
+    // vendo a sala de verdade, para poder testar antes de liberar.
+    const emProducao = $('dinamicas')?.dataset.sala !== 'aberta';
+    const hold = $('dyn-hold');
+    if (hold) hold.hidden = !(emProducao && !admin);
+    if (emProducao && !admin) {
+      stopAnimation();
+      for (const id of ['dyn-head', 'dyn-empty', 'dyn-stage', 'dyn-me', 'dyn-podium', 'dyn-log']) {
+        const el = $(id);
+        if (el) el.hidden = true;
+      }
+      stageVersion = undefined;
+      return;
+    }
     if (dyn?.serverTime) offset = dyn.serverTime - Date.now();
     const visivel = dyn && dyn.visivel !== false && ['lobby', 'running', 'done'].includes(dyn.phase);
     $('dyn-head').hidden = obs;
+    const aviso = $('dyn-producao');
+    if (aviso) aviso.hidden = !(emProducao && admin) || obs;
     $('dyn-empty').hidden = Boolean(visivel);
     if (!visivel) {
       stopAnimation();
@@ -739,13 +743,12 @@ export function mountDynamics({ perform, toast }) {
       $('dyn-podium').hidden = true;
       $('dyn-log').hidden = true;
       stageVersion = undefined;
-      if (!obs) renderAdmin(data);
       return;
     }
     $('dyn-sub').textContent = dyn.resumo;
     const selos = $('dyn-badges');
     const rotulos = [
-      `${dyn.emoji} ${dyn.nome}`,
+      dyn.nome,
       dyn.phase === 'lobby' ? 'Montando a mesa' : dyn.phase === 'running' ? 'Ao vivo' : 'Encerrada',
       `${dyn.players.length} ${dyn.players.length === 1 ? 'pessoa' : 'pessoas'}`,
       `pódio de ${dyn.config.podium}`,
@@ -753,8 +756,11 @@ export function mountDynamics({ perform, toast }) {
     ];
     if (selos.dataset.chave !== rotulos.join('|')) {
       selos.dataset.chave = rotulos.join('|');
-      selos.replaceChildren(...rotulos.map((texto, i) =>
-        create('span', texto, 'dyn-badge' + (i === 1 && dyn.phase === 'running' ? ' live' : ''))));
+      selos.replaceChildren(...rotulos.map((texto, i) => {
+        const selo = create('span', texto, 'dyn-badge' + (i === 1 && dyn.phase === 'running' ? ' live' : ''));
+        if (i === 0) selo.prepend(svgEl(iconeDe(dyn.game), undefined, 15));
+        return selo;
+      }));
     }
     if (dyn.phase === 'lobby') {
       stopAnimation();
@@ -764,7 +770,6 @@ export function mountDynamics({ perform, toast }) {
     if (!obs) {
       renderMe(dyn);
       renderPodium(dyn);
-      renderAdmin(data);
       const log = $('dyn-log');
       const linhas = (dyn.log || []).map(l => l.text);
       log.hidden = !linhas.length;
@@ -779,5 +784,15 @@ export function mountDynamics({ perform, toast }) {
     }
   }
 
-  return { render, stop: stopAnimation };
+  return {
+    render,
+    stop: stopAnimation,
+    // Chamado pelo Painel da live para montar a categoria Dinâmicas.
+    adminParts: (data) => buildAdmin(data),
+    // Chave de cache do painel: muda quando o controle precisa ser redesenhado.
+    adminKey: (data) => JSON.stringify([escolha, data?.dynamics?.id, data?.dynamics?.phase,
+      data?.dynamics?.players?.length, data?.dynamics?.roundNo, data?.dynamics?.visibility,
+      data?.dynamics?.admin?.plano, data?.round?.roster?.length,
+      data?.dynamics?.tables?.map(t => t.etapa)]),
+  };
 }

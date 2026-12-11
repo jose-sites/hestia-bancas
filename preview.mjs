@@ -12,7 +12,7 @@ const assets = new Map([
   ['/app.js', 'text/javascript'], ['/engine.js', 'text/javascript'],
   ['/config.js', 'text/javascript'], ['/contact.js', 'text/javascript'],
   ['/referrals.js', 'text/javascript'], ['/dynamics.js', 'text/javascript'],
-  ['/dynamics-ui.js', 'text/javascript'],
+  ['/dynamics-ui.js', 'text/javascript'], ['/dynamics-art.js', 'text/javascript'],
   ['/logo.png', 'image/png'], ['/obs-banner.png', 'image/png'],
 ]);
 const port = Number(process.env.GIRO_PORT || 4173);
