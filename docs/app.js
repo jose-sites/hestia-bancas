@@ -1,7 +1,7 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=ia-2';
-import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=ia-2';
-import { mountDynamics } from './dynamics-ui.js?v=ia-2';
+import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=bot-1';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=bot-1';
+import { mountDynamics } from './dynamics-ui.js?v=bot-1';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -87,6 +87,9 @@ function demoSnapshot(state = loadDemo()) {
   localStorage.setItem(demoKey, JSON.stringify(state));
   const view = snapshot(state, actor);
   view.dynamics = dynamicsSnapshot(state, actor, Date.now(), chaveObs);
+  if (actor?.admin) {
+    view.bot = { appId: '', guildId: '', canalAvisos: '', temChavePublica: false, temToken: false, pronto: false };
+  }
   // No teste a aba da IA mostra um exemplo, só para dar para ver o formato.
   // As chaves de verdade moram no Worker e nunca passam pelo navegador.
   if (actor?.admin) {
@@ -166,8 +169,8 @@ async function perform(action, trigger) {
     if (demo) {
       const state = loadDemo();
       // A IA vive só no Worker, então no teste não há o que salvar.
-      if (action.type.startsWith('ia:')) {
-        toast('No perfil de teste as chaves não são salvas.');
+      if (action.type.startsWith('ia:') || action.type.startsWith('bot:')) {
+        toast('No perfil de teste nada disso é salvo.');
         mutating = false;
         if (trigger) trigger.disabled = false;
         return;
@@ -828,6 +831,65 @@ function renderPanel() {
   if (dynamicsParts.length) dynamicsBox.append(...dynamicsParts);
   else dynamicsBox.append(create('p', 'Entre com a conta hestiafps_ para montar dinâmicas.', 'muted note'));
 
+  // ----------------------------------------------------------- bot do Discord
+  const botBox = controlBox('Bot do Discord');
+  {
+    const bot = data?.bot;
+    if (!bot) {
+      botBox.append(create('p', 'Esta parte precisa do Worker atualizado.', 'muted note'));
+    } else {
+      botBox.append(create('p', bot.pronto
+        ? 'Bot configurado. O endereço das interações é o seu Worker com /discord no fim.'
+        : 'Falta configurar. Crie o aplicativo em discord.com/developers e cole os dados abaixo.',
+        bot.pronto ? 'muted note' : 'warn note'));
+      const situacao = create('div', undefined, 'ia-chaves');
+      for (const [rotulo, ok] of [
+        ['ID do aplicativo', Boolean(bot.appId)],
+        ['Chave pública', bot.temChavePublica],
+        ['Token do bot', bot.temToken],
+        ['ID do servidor', Boolean(bot.guildId)],
+      ]) {
+        const linha = create('div', undefined, 'manage-row');
+        linha.append(create('span', rotulo), create('span', ok ? 'preenchido' : 'faltando', ok ? 'muted' : 'warn'));
+        situacao.append(linha);
+      }
+      botBox.append(situacao);
+      const form = create('form', undefined, 'panel-form ia-form');
+      field(form, 'ID do aplicativo', 'appId', { required: false, placeholder: bot.appId || 'vazio' });
+      field(form, 'Chave pública', 'publicKey', {
+        type: 'password', required: false, autocomplete: 'off',
+        placeholder: bot.temChavePublica ? '••••' : 'vazia',
+      });
+      field(form, 'Token do bot', 'token', {
+        type: 'password', required: false, autocomplete: 'off',
+        placeholder: bot.temToken ? '••••' : 'vazio',
+      });
+      field(form, 'ID do servidor', 'guildId', { required: false, placeholder: bot.guildId || 'vazio' });
+      field(form, 'Canal de avisos', 'canalAvisos', { required: false, placeholder: bot.canalAvisos || 'vazio' });
+      const enviarBot = create('button', 'Salvar bot', 'button primary');
+      enviarBot.type = 'submit';
+      form.append(enviarBot);
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const d = new FormData(form);
+        const pega = (nome) => {
+          const valor = String(d.get(nome) ?? '').trim();
+          return valor || null;
+        };
+        perform({
+          type: 'bot:config', appId: pega('appId'), publicKey: pega('publicKey'),
+          token: pega('token'), guildId: pega('guildId'), canalAvisos: pega('canalAvisos'),
+        }, enviarBot);
+        form.reset();
+      });
+      botBox.append(form);
+      botBox.append(create('p',
+        'Campo em branco mantém o que já está salvo. Para apagar, escreva um traço. '
+        + 'O token e a chave pública entram e não saem: o painel só mostra se estão preenchidos.',
+        'muted note'));
+    }
+  }
+
   // --------------------------------------------------------------- IA do bot
   const iaBox = controlBox('IA do bot');
   {
@@ -922,6 +984,7 @@ function renderPanel() {
     ['numeros', 'Números', [stats]],
     ['aparencia', 'Aparência', [settingsBox]],
     ['obs', 'OBS e chat', [obsBox, chatBox]],
+    ['bot', 'Bot do Discord', [botBox]],
     ['ia', 'IA do bot', [iaBox]],
   ];
   const nav = $('panel-categories');
