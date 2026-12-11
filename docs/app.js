@@ -92,7 +92,7 @@ function demoSnapshot(state = loadDemo()) {
   if (actor?.admin) {
     view.ia = {
       max: 5, ultimoErro: '', demo: true,
-      config: { endpoint: 'https://api.x.ai/v1/chat/completions', modelo: 'grok-3-mini' },
+      config: { endpoint: 'https://api.groq.com/openai/v1/chat/completions', modelo: 'llama-3.3-70b-versatile' },
       chaves: [
         { posicao: 1, fim: '••••a1b2', livre: true, descansaAte: 0, motivo: '', usos: 48 },
         { posicao: 2, fim: '••••c3d4', livre: false, descansaAte: Date.now() + 42000, motivo: 'limite', usos: 51 },
