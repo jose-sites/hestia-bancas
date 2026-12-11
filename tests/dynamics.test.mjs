@@ -285,8 +285,8 @@ test('a corrida inteira termina no pódio depois da última volta', () => {
   assert.equal(dyn.corrida.volta, 3);
   assert.equal(dyn.winners.length, 3);
   assert.deepEqual(dyn.winners.map(w => w.rank), [1, 2, 3]);
-  // O pódio tem que bater com quem está mais à frente na pista.
-  const ordem = ordemPorPosicao(dyn.seed, dyn.corrida.posicao);
+  // O pódio tem que bater com quem cruzou a linha primeiro.
+  const ordem = ordemPorPosicao(dyn.seed, dyn.corrida.posicao, dyn.corrida.chegada);
   assert.deepEqual(dyn.winners.map(w => w.name), ordem.slice(0, 3).map(i => dyn.players[i].name));
 });
 
@@ -477,4 +477,152 @@ test('as pistas sem eliminação não eliminam ninguém', () => {
     assert.equal(state.dynamics.corrida.vivos.length, 10, game);
     assert.equal(state.dynamics.winners.length, 3, game);
   }
+});
+
+test('ganha quem cruza a linha primeiro, não quem o sorteio de empate escolher', () => {
+  const state = baseState(12);
+  let t = correr(state, 10, { voltas: 3, podium: 3 });
+  const cfg = state.dynamics.config;
+  for (let passo = 0; passo < 12 && state.dynamics.phase === 'running'; passo++) {
+    t += Math.max(cfg.voltaSegundos, cfg.janelaSegundos) * 1000 + 50;
+    settleDynamics(state, t);
+  }
+  const dyn = state.dynamics;
+  const c = dyn.corrida;
+  const chegaram = dyn.players.map((_, i) => i).filter(i => c.chegada[i] >= 0);
+  assert.ok(chegaram.length >= 2, 'alguém tem que cruzar a linha');
+  // Na última volta a posição é grampeada em META, então vários empatam nela.
+  // É justamente por isso que o desempate não pode ser por posição.
+  assert.ok(chegaram.every(i => c.posicao[i] === META));
+  const porChegada = [...chegaram].sort((a, b) => c.chegada[a] - c.chegada[b]);
+  const podio = dyn.winners.map(w => dyn.players.findIndex(p => p.name === w.name));
+  assert.deepEqual(podio, porChegada.slice(0, podio.length));
+});
+
+test('quem não cruza a linha fica atrás de todos os que cruzaram', () => {
+  const seed = 20260101;
+  const posicao = [META, META, 940, META, 870];
+  const chegada = [71.2, 57.6, -1, 60.1, -1];
+  assert.deepEqual(ordemPorPosicao(seed, posicao, chegada), [1, 3, 0, 2, 4]);
+});
+
+test('sem registro de chegada a ordem continua sendo a da posição', () => {
+  const seed = 7;
+  const posicao = [300, 900, 600];
+  assert.deepEqual(ordemPorPosicao(seed, posicao), [1, 2, 0]);
+  assert.deepEqual(ordemPorPosicao(seed, posicao, [-1, -1, -1]), [1, 2, 0]);
+});
+
+test('o navegador refaz a mesma volta que o servidor, sem desvio nenhum', () => {
+  const state = baseState(14);
+  const t0 = correr(state, 12, { voltas: 2, podium: 3 });
+  const dyn = state.dynamics;
+  const view = dynamicsSnapshot(state, admin, t0);
+  // Sem a semente na visão, o navegador simula com rng(0) e desenha outra
+  // corrida: a pista mostra um vencedor e o pódio premia outro.
+  assert.equal(view.seed, dyn.seed);
+  const refeita = simulateLeg(view.seed, view.corrida.volta, view.players.length,
+    view.corrida.partidas, view.corrida.recebidas || [], view.config);
+  assert.deepEqual(refeita.fim, dyn.corrida.posicao);
+  assert.deepEqual(refeita.chegada, dyn.corrida.chegada);
+});
+
+test('a última volta refeita no navegador dá o mesmo pódio do servidor', () => {
+  const state = baseState(14);
+  let t = correr(state, 12, { voltas: 2, podium: 3 });
+  const cfg = state.dynamics.config;
+  for (let passo = 0; passo < 10 && state.dynamics.phase === 'running'; passo++) {
+    t += Math.max(cfg.voltaSegundos, cfg.janelaSegundos) * 1000 + 50;
+    settleDynamics(state, t);
+  }
+  const dyn = state.dynamics;
+  const view = dynamicsSnapshot(state, admin, t);
+  const refeita = simulateLeg(view.seed, view.corrida.volta, view.players.length,
+    view.corrida.partidas, view.corrida.recebidas || [], view.config);
+  // A numeração que a tela desenha sai desta conta; tem que dar o mesmo pódio.
+  const naTela = dyn.players
+    .map((p, i) => ({ i, ch: refeita.chegada[i] >= 0 ? refeita.chegada[i] : Infinity, pos: refeita.fim[i] }))
+    .sort((a, b) => a.ch - b.ch || b.pos - a.pos)
+    .map(e => dyn.players[e.i].name);
+  assert.deepEqual(dyn.winners.map(w => w.name), naTela.slice(0, dyn.winners.length));
+});
+
+// Leva a corrida até a última volta ainda correndo, para mexer na chegada.
+function ateAUltimaVolta(pessoas = 8, extra = {}) {
+  const state = baseState(pessoas + 4);
+  let t = Date.now();
+  act(state, 'criar', { game: 'corrida', lanes: pessoas, voltas: 2, podium: 3, ...extra }, admin, t);
+  act(state, 'sortear', {}, admin, t);
+  act(state, 'comecar', {}, admin, t);
+  const cfg = state.dynamics.config;
+  // Anda até o prazo de cada etapa, e não um pulo grande: um pulo grande passa
+  // da última volta inteira e a dinâmica termina antes da hora de mexer nela.
+  for (let passo = 0; passo < 10; passo++) {
+    const c = state.dynamics.corrida;
+    if (c.volta >= cfg.voltas && c.fase === 'correndo') break;
+    t = c.fim + 50;
+    settleDynamics(state, t);
+  }
+  return { state, t };
+}
+
+test('chegada apertada segura o resultado na foto da linha', () => {
+  const { state, t } = ateAUltimaVolta();
+  const c = state.dynamics.corrida;
+  // Dois cruzando com meio passo de diferença: apertado demais para o olho.
+  c.chegada = state.dynamics.players.map((_, i) => (i === 3 ? 61.0 : i === 5 ? 61.4 : -1));
+  c.posicao = state.dynamics.players.map((_, i) => (i === 3 || i === 5 ? META : 700 - i));
+  const depois = t + state.dynamics.config.voltaSegundos * 1000 + 100;
+  settleDynamics(state, depois);
+  assert.equal(state.dynamics.phase, 'running');
+  assert.equal(state.dynamics.corrida.fase, 'foto');
+  assert.equal(state.dynamics.winners.length, 0);
+});
+
+test('passada a foto, o resultado sai e respeita quem cruzou primeiro', () => {
+  const { state, t } = ateAUltimaVolta();
+  const dyn = state.dynamics;
+  const c = dyn.corrida;
+  c.chegada = dyn.players.map((_, i) => (i === 3 ? 61.4 : i === 5 ? 61.0 : -1));
+  c.posicao = dyn.players.map((_, i) => (i === 3 || i === 5 ? META : 700 - i));
+  let agora = t + dyn.config.voltaSegundos * 1000 + 100;
+  settleDynamics(state, agora);
+  assert.equal(dyn.corrida.fase, 'foto');
+  agora += (dyn.config.fotoSegundos + 1) * 1000;
+  settleDynamics(state, agora);
+  assert.equal(dyn.phase, 'done');
+  // O 5 cruzou antes do 3, mesmo os dois empatando na posição.
+  assert.equal(dyn.winners[0].name, dyn.players[5].name);
+  assert.equal(dyn.winners[1].name, dyn.players[3].name);
+});
+
+test('chegada folgada não tira foto nenhuma', () => {
+  const { state, t } = ateAUltimaVolta();
+  const dyn = state.dynamics;
+  const c = dyn.corrida;
+  c.chegada = dyn.players.map((_, i) => (i === 3 ? 48 : i === 5 ? 70 : -1));
+  c.posicao = dyn.players.map((_, i) => (i === 3 || i === 5 ? META : 700 - i));
+  settleDynamics(state, t + dyn.config.voltaSegundos * 1000 + 100);
+  assert.equal(dyn.phase, 'done');
+  assert.equal(dyn.winners[0].name, dyn.players[3].name);
+});
+
+test('se o segundo nem cruzou a linha, não existe foto para tirar', () => {
+  const { state, t } = ateAUltimaVolta();
+  const dyn = state.dynamics;
+  const c = dyn.corrida;
+  c.chegada = dyn.players.map((_, i) => (i === 3 ? 61 : -1));
+  c.posicao = dyn.players.map((_, i) => (i === 3 ? META : 700 - i));
+  settleDynamics(state, t + dyn.config.voltaSegundos * 1000 + 100);
+  assert.equal(dyn.phase, 'done');
+  assert.equal(dyn.corrida.fase, 'correndo');
+});
+
+test('a visão leva o que a tela precisa para montar a foto', () => {
+  const { state, t } = ateAUltimaVolta();
+  const view = dynamicsSnapshot(state, admin, t);
+  // Sem estes dois a tela não sabe por quanto tempo segurar nem quem cabe no
+  // quadro, e a foto dispara no motor sem aparecer para ninguém.
+  assert.equal(view.config.fotoSegundos, state.dynamics.config.fotoSegundos);
+  assert.equal(view.config.fotoMargem, state.dynamics.config.fotoMargem);
 });

@@ -167,6 +167,10 @@ export function simulateLeg(seed, volta, count, partidas, bananas, config = {}) 
   const pista = Array.from({ length: count }, (_, i) => [partidas[i] ?? 0]);
   const posicao = partidas.map(p => p ?? 0);
   const eventos = Array.from({ length: count }, () => []);
+  // Instante em que cada um cruza a linha, em passos fracionados. Sem isto a
+  // última volta grampeia todo mundo em META e o pódio vira sorteio: quem
+  // chegou na frente empata com quem chegou depois.
+  const chegada = new Array(count).fill(-1);
   // Cada banana recebida tira um pedaço do avanço desta volta, com piso para
   // ninguém ficar completamente parado por mais que levem nele.
   const freio = Array.from({ length: count },
@@ -177,12 +181,21 @@ export function simulateLeg(seed, volta, count, partidas, bananas, config = {}) 
       let fator = 1;
       if (sorte < 0.04) { fator = 1.9; eventos[i].push({ passo, tipo: 'arranque' }); }
       else if (sorte < 0.07) { fator = 0.25; eventos[i].push({ passo, tipo: 'tropeco' }); }
-      posicao[i] += (trecho / passos) * forca[i] * freio[i] * fator * (0.55 + random() * 0.9);
-      if (volta >= total) posicao[i] = Math.min(posicao[i], META);
+      const avanco = (trecho / passos) * forca[i] * freio[i] * fator * (0.55 + random() * 0.9);
+      posicao[i] += avanco;
+      if (volta >= total) {
+        if (posicao[i] >= META && chegada[i] < 0) {
+          // Fração do passo em que a linha foi cruzada. Sem sorteio nenhum,
+          // para o servidor e o navegador chegarem no mesmo número.
+          const antes = posicao[i] - avanco;
+          chegada[i] = passo - 1 + (avanco > 0 ? (META - antes) / avanco : 0);
+        }
+        posicao[i] = Math.min(posicao[i], META);
+      }
       pista[i].push(posicao[i]);
     }
   }
-  return { pista, fim: posicao, eventos, passos };
+  return { pista, fim: posicao, eventos, passos, chegada };
 }
 
 // Ordem final da dinâmica. Sem eliminação, vale a posição na pista. Com
@@ -191,18 +204,23 @@ export function simulateLeg(seed, volta, count, partidas, bananas, config = {}) 
 export function ordemFinal(dyn) {
   const c = dyn.corrida;
   if (!c) return dyn.players.map((_, i) => i);
-  if (!dyn.config.eliminaUltimo) return ordemPorPosicao(dyn.seed, c.posicao);
-  const vivos = ordemPorPosicao(dyn.seed, c.posicao).filter(i => c.vivos.includes(i));
+  if (!dyn.config.eliminaUltimo) return ordemPorPosicao(dyn.seed, c.posicao, c.chegada);
+  const vivos = ordemPorPosicao(dyn.seed, c.posicao, c.chegada).filter(i => c.vivos.includes(i));
   return [...vivos, ...[...c.eliminados].reverse()];
 }
 
 // Ordem por posição: quem está mais à frente ganha. O empate exato é resolvido pela
 // semente, nunca pela ordem em que as pessoas foram sorteadas.
-export function ordemPorPosicao(seed, posicao) {
+export function ordemPorPosicao(seed, posicao, chegada = null) {
   const desempate = rng((seed >>> 0) + 104729);
   return posicao
-    .map((p, i) => ({ i, p, d: desempate() }))
-    .sort((a, b) => b.p - a.p || b.d - a.d)
+    .map((p, i) => ({
+      i, p, d: desempate(),
+      // Quem cruzou a linha é ordenado pelo instante da chegada. Quem não
+      // cruzou fica depois, ordenado por quanto andou.
+      c: chegada && chegada[i] >= 0 ? chegada[i] : Infinity,
+    }))
+    .sort((a, b) => a.c - b.c || b.p - a.p || b.d - a.d)
     .map(e => e.i);
 }
 
@@ -227,6 +245,8 @@ function defaultConfig(game) {
     lanes: GAMES[game]?.defaultSeats || 15, passos: game === 'escalada' ? 200 : 220, cobrancas: 5,
     // Corrida e escalada: voltas, janela de banana entre elas e teto por janela.
     voltas: 3, voltaSegundos: 8, janelaSegundos: 20, bananaMax: 3, bananaEfeito: 0.11,
+    // Chegada apertada segura o resultado alguns segundos na foto da linha.
+    fotoSegundos: 6, fotoMargem: 0.9,
     eliminaUltimo: GAMES[game]?.eliminaUltimo === true,
   };
 }
@@ -267,7 +287,25 @@ export function settleDynamics(state, now = Date.now()) {
           }
         }
         if (c.volta >= dyn.config.voltas) {
-          finishDynamic(dyn, ordemFinal(dyn), now);
+          // Chegada apertada: o resultado fica na foto por alguns segundos
+          // antes de sair. Só vale quando os dois da frente cruzaram mesmo a
+          // linha; se o segundo nem chegou, não existe foto para tirar.
+          const ordem = ordemFinal(dyn);
+          const [a, b] = ordem;
+          const margem = dyn.config.fotoMargem ?? 0.9;
+          const segundos = dyn.config.fotoSegundos ?? 6;
+          const apertada = segundos > 0 && b !== undefined &&
+            c.chegada?.[a] >= 0 && c.chegada?.[b] >= 0 &&
+            Math.abs(c.chegada[a] - c.chegada[b]) <= margem;
+          if (apertada) {
+            c.fase = 'foto';
+            c.inicio = c.fim;
+            c.fim = now + segundos * 1000;
+            dyn.log.unshift({ at: now, text: 'Chegada apertada. Foto na linha!' });
+            dyn.marcaDeMudanca = now;
+            continue;
+          }
+          finishDynamic(dyn, ordem, now);
           dyn.marcaDeMudanca = now;
           break;
         }
@@ -281,6 +319,12 @@ export function settleDynamics(state, now = Date.now()) {
         dyn.marcaDeMudanca = now;
         continue;
       }
+      // Revelada a foto, sai o resultado.
+      if (c.fase === 'foto' && now >= c.fim) {
+        finishDynamic(dyn, ordemFinal(dyn), now);
+        dyn.marcaDeMudanca = now;
+        break;
+      }
       // Fechou a janela: calcula a volta seguinte já com as bananas dentro.
       if (c.fase === 'janela' && now >= c.fim) {
         const levaram = c.bananas.map((n, i) => ({ n, i })).filter(e => e.n > 0);
@@ -288,9 +332,11 @@ export function settleDynamics(state, now = Date.now()) {
         c.partidas = [...c.posicao];
         c.recebidasVolta = [...c.bananas];
         const andou = simulateLeg(dyn.seed, c.volta, dyn.players.length,
-          c.partidas, c.recebidasVolta, dyn.config).fim;
-        // Quem a lava pegou fica parado onde foi engolido.
-        c.posicao = andou.map((p, i) => (c.eliminados.includes(i) ? c.partidas[i] : p));
+          c.partidas, c.recebidasVolta, dyn.config);
+        // Quem a lava pegou fica parado onde foi engolido, e não conta como
+        // tendo cruzado a linha.
+        c.posicao = andou.fim.map((p, i) => (c.eliminados.includes(i) ? c.partidas[i] : p));
+        c.chegada = andou.chegada.map((t, i) => (c.eliminados.includes(i) ? -1 : t));
         c.fase = 'correndo';
         c.inicio = c.fim;
         c.fim = c.inicio + dyn.config.voltaSegundos * 1000;
@@ -476,7 +522,7 @@ export function dynamicsCommand(state, action, actor, now = Date.now()) {
         volta: 1, fase: 'correndo',
         vivos: dyn.players.map((_, i) => i), eliminados: [],
         inicio: now, fim: now + dyn.config.voltaSegundos * 1000,
-        posicao: volta.fim, partidas: dyn.players.map(() => 0),
+        posicao: volta.fim, chegada: volta.chegada, partidas: dyn.players.map(() => 0),
         bananas: dyn.players.map(() => 0), jogadas: dyn.players.map(() => 0),
         recebidasVolta: dyn.players.map(() => 0), historico: [],
       };
@@ -540,7 +586,13 @@ export function dynamicsSnapshot(state, actor, now = Date.now(), chaveObs = '') 
     config: { podium: dyn.config.podium, premios: dyn.config.premios || [],
       voltas: dyn.config.voltas, voltaSegundos: dyn.config.voltaSegundos,
       janelaSegundos: dyn.config.janelaSegundos, bananaMax: dyn.config.bananaMax,
-      bananaEfeito: dyn.config.bananaEfeito, passosVolta: dyn.config.passosVolta || 90 },
+      bananaEfeito: dyn.config.bananaEfeito, passosVolta: dyn.config.passosVolta || 90,
+      fotoSegundos: dyn.config.fotoSegundos ?? 6, fotoMargem: dyn.config.fotoMargem ?? 0.9 },
+    // A semente tem que ir junto: é com ela que o navegador refaz exatamente a
+    // mesma volta que o servidor calculou. Sem ela o desenho é de outra corrida,
+    // e a numeração na pista contradiz o pódio. Não vaza nada, porque a posição
+    // final da volta já vai em corrida.posicao.
+    seed: dyn.seed,
     roundNo: dyn.roundNo, startedAt: dyn.startedAt, serverTime: now,
     players: dyn.players.map(p => ({ id: admin ? p.id : undefined, name: p.name, avatar: p.avatar || '',
       numero: p.numero, cor: p.cor, rank: p.rank, teste: p.teste === true })),
