@@ -298,5 +298,8 @@ body.obs .participant-details { display:none; }
 .ia-form label { display:grid; gap:.25rem; font-size:.85rem; color:var(--muted); }
 .ia-form label.wide { grid-column:1/-1; }
 .ia-form button { grid-column:1/-1; justify-self:start; }
+.ia-slot { display:grid; gap:.35rem; }
+.ia-slot select { width:100%; border:1px solid #644b85; border-radius:9px; padding:.45rem .5rem;
+  color:var(--ink); background:#241733; font-size:.9rem; }
 .ia-chaves .manage-row { font-variant-numeric:tabular-nums; }
 .warn { color:#ffb08a; }

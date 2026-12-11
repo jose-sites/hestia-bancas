@@ -34,6 +34,52 @@ export const IA_PADRAO = {
 
 export const MAX_CHAVES = 5;
 
+// Provedores prontos. Todos falam o formato da OpenAI, então o corpo da
+// chamada é o mesmo e só muda o endereço e o nome do modelo.
+//
+// Isto existe porque o limite dessas contas é por conta, não por chave:
+// cinco chaves do mesmo provedor dividem a mesma cota e o rodízio não
+// ganharia nada. Com um provedor por posição, cada uma tem cota própria.
+export const PROVEDORES = {
+  groq: {
+    nome: 'Groq',
+    endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+    modelo: 'llama-3.3-70b-versatile',
+    onde: 'console.groq.com/keys',
+  },
+  gemini: {
+    nome: 'Google Gemini',
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    modelo: 'gemini-2.5-flash',
+    onde: 'aistudio.google.com/apikey',
+  },
+  openai: {
+    nome: 'OpenAI',
+    endpoint: 'https://api.openai.com/v1/chat/completions',
+    modelo: 'gpt-4o-mini',
+    onde: 'platform.openai.com/api-keys',
+  },
+  outro: {
+    nome: 'Outro (endereço livre)',
+    endpoint: '',
+    modelo: '',
+    onde: '',
+  },
+};
+
+export const PROVEDOR_PADRAO = 'groq';
+
+// Qual endereço e modelo valem para a chave de uma posição.
+export function provedorDaPosicao(state, i) {
+  const escolhido = (state.iaProvedores || [])[i] || PROVEDOR_PADRAO;
+  const geral = { ...IA_PADRAO, ...(state.iaConfig || {}) };
+  if (escolhido === 'outro' || !PROVEDORES[escolhido]) {
+    return { id: 'outro', endpoint: geral.endpoint, modelo: geral.modelo };
+  }
+  const base = PROVEDORES[escolhido];
+  return { id: escolhido, endpoint: base.endpoint, modelo: base.modelo };
+}
+
 // Quanto tempo cada tipo de falha deixa a chave de castigo.
 const CASTIGO = {
   limite: 60000,       // 429 sem Retry-After: um minuto
@@ -46,6 +92,19 @@ export function iaVazia() {
   return { proxima: 0, castigo: {}, erros: {}, usos: {}, ultimoErro: '' };
 }
 
+// Guarda o provedor escolhido em cada posição.
+export function salvarProvedores(state, lista) {
+  const atuais = state.iaProvedores || [];
+  state.iaProvedores = Array.from({ length: MAX_CHAVES }, (_, i) => {
+    const bruto = lista?.[i];
+    if (bruto === undefined || bruto === null) return atuais[i] || PROVEDOR_PADRAO;
+    const id = String(bruto);
+    if (!PROVEDORES[id]) throw new Error(`Posição ${i + 1}: provedor desconhecido.`);
+    return id;
+  });
+  return state.iaProvedores;
+}
+
 // Só os quatro últimos caracteres, para dar para reconhecer a chave no painel
 // sem mostrar nada que sirva para usá-la.
 export function fimDaChave(chave) {
@@ -53,18 +112,25 @@ export function fimDaChave(chave) {
   return texto.length <= 4 ? '••••' : '••••' + texto.slice(-4);
 }
 
-// Estado das chaves para o painel. Não inclui a chave em lugar nenhum.
-export function estadoDasChaves(ia, chaves, agora = Date.now()) {
-  const estado = ia || iaVazia();
-  return (chaves || []).slice(0, MAX_CHAVES).map((chave, i) => {
-    const ate = estado.castigo?.[i] || 0;
+// Estado das chaves para o painel. Não inclui a chave em lugar nenhum: só os
+// quatro últimos caracteres, o provedor e como a posição está agora.
+export function estadoDasChaves(state, agora = Date.now()) {
+  const ia = state.ia || iaVazia();
+  const chaves = state.iaChaves || [];
+  return Array.from({ length: MAX_CHAVES }, (_, i) => {
+    const ate = ia.castigo?.[i] || 0;
+    const prov = provedorDaPosicao(state, i);
     return {
       posicao: i + 1,
-      fim: fimDaChave(chave),
+      provedor: prov.id,
+      provedorNome: PROVEDORES[prov.id]?.nome || 'Outro',
+      modelo: prov.modelo,
+      fim: fimDaChave(chaves[i]),
+      vazia: !chaves[i],
       livre: ate <= agora,
       descansaAte: ate > agora ? ate : 0,
-      motivo: ate > agora ? (estado.erros?.[i] || '') : '',
-      usos: estado.usos?.[i] || 0,
+      motivo: ate > agora ? (ia.erros?.[i] || '') : '',
+      usos: ia.usos?.[i] || 0,
     };
   });
 }
@@ -73,14 +139,18 @@ function deCastigo(ia, i, agora) {
   return (ia.castigo?.[i] || 0) > agora;
 }
 
-// Ordem de tentativa: começa na próxima da fila e dá a volta, pulando quem
-// está de castigo. Assim a carga se espalha em vez de martelar sempre a
-// primeira chave até ela cair.
-function ordemDeTentativa(ia, total, agora) {
+// Ordem de tentativa: começa na próxima da fila e dá a volta, pulando posição
+// vazia e quem está de castigo. Assim a carga se espalha em vez de martelar
+// sempre a primeira chave até ela cair.
+//
+// A lista não pode ser compactada aqui: a posição é o que liga a chave ao
+// provedor dela. Tirar as vazias do meio faria a chave de uma posição ser
+// usada com o endereço de outra.
+function ordemDeTentativa(ia, chaves, agora) {
   const ordem = [];
-  for (let passo = 0; passo < total; passo++) {
-    const i = (ia.proxima + passo) % total;
-    if (!deCastigo(ia, i, agora)) ordem.push(i);
+  for (let passo = 0; passo < chaves.length; passo++) {
+    const i = (ia.proxima + passo) % chaves.length;
+    if (chaves[i] && !deCastigo(ia, i, agora)) ordem.push(i);
   }
   return ordem;
 }
@@ -107,8 +177,7 @@ function esperaPedida(resposta) {
 // quando não dá — nunca lança, porque nenhuma função do site pode cair por
 // causa disto.
 export async function perguntarIA(state, pedido, opcoes = {}) {
-  const config = { ...IA_PADRAO, ...(state.iaConfig || {}) };
-  const chaves = (state.iaChaves || []).filter(Boolean).slice(0, MAX_CHAVES);
+  const chaves = (state.iaChaves || []).slice(0, MAX_CHAVES);
   const agora = opcoes.agora ?? Date.now();
   const buscar = opcoes.fetch || globalThis.fetch;
   state.ia ||= iaVazia();
@@ -117,30 +186,36 @@ export async function perguntarIA(state, pedido, opcoes = {}) {
   ia.erros ||= {};
   ia.usos ||= {};
 
-  if (!chaves.length) {
+  if (!chaves.some(Boolean)) {
     ia.ultimoErro = 'sem chave cadastrada';
     return null;
   }
-  const ordem = ordemDeTentativa(ia, chaves.length, agora);
+  const ordem = ordemDeTentativa(ia, chaves, agora);
   if (!ordem.length) {
     ia.ultimoErro = 'todas as chaves de castigo';
     return null;
   }
 
-  const corpo = {
-    model: pedido.modelo || config.modelo,
-    max_tokens: pedido.maxTokens || config.maxTokens,
-    temperature: pedido.temperatura ?? config.temperatura,
-    messages: [
-      ...(pedido.sistema ? [{ role: 'system', content: pedido.sistema }] : []),
-      ...(pedido.mensagens || []),
-    ],
-  };
+  const mensagens = [
+    ...(pedido.sistema ? [{ role: 'system', content: pedido.sistema }] : []),
+    ...(pedido.mensagens || []),
+  ];
+  const geral = { ...IA_PADRAO, ...(state.iaConfig || {}) };
 
   for (const i of ordem) {
+    // Cada posição pode ter provedor próprio, então o endereço e o modelo
+    // saem daqui dentro do laço, não de fora.
+    const prov = provedorDaPosicao(state, i);
+    if (!prov.endpoint) { castigar(ia, i, 'invalida', agora); continue; }
+    const corpo = {
+      model: pedido.modelo || prov.modelo || geral.modelo,
+      max_tokens: pedido.maxTokens || geral.maxTokens,
+      temperature: pedido.temperatura ?? geral.temperatura,
+      messages: mensagens,
+    };
     let resposta;
     try {
-      resposta = await buscar(config.endpoint, {
+      resposta = await buscar(prov.endpoint, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -214,5 +289,5 @@ export function salvarChaves(state, entradas) {
     }
   }
   state.ia.proxima = 0;
-  return estadoDasChaves(state.ia, novas);
+  return estadoDasChaves(state);
 }

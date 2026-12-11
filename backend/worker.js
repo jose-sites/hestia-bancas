@@ -1,7 +1,9 @@
 import { captureEmailFromChat, clearHistory, command, confirmFromChat, emptyState, snapshot } from '../docs/engine.js';
 import { parseReferralPhrase, validReferral } from '../docs/referrals.js';
 import { bananaFromChat, dynamicsCommand, dynamicsSnapshot, settleDynamics } from '../docs/dynamics.js';
-import { IA_PADRAO, MAX_CHAVES, estadoDasChaves, salvarChaves } from './ia.js';
+import { IA_PADRAO, MAX_CHAVES, PROVEDORES, estadoDasChaves, salvarChaves, salvarProvedores } from './ia.js';
+import { assinaturaConfere, registrarComandos } from './discord.js';
+import { listaDeComandos, responderInteracao } from './bot.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -254,6 +256,7 @@ function comandoIA(state, action, actor) {
   if (!actor?.admin) throw new Error('Esta ação é exclusiva do apresentador.');
   if (action.type === 'ia:chaves') {
     if (!Array.isArray(action.chaves)) throw new Error('Envie a lista de chaves.');
+    if (Array.isArray(action.provedores)) salvarProvedores(state, action.provedores);
     return salvarChaves(state, action.chaves);
   }
   if (action.type === 'ia:config') {
@@ -268,6 +271,65 @@ function comandoIA(state, action, actor) {
     return state.iaConfig;
   }
   throw new Error('Ação de IA desconhecida.');
+}
+
+// Credenciais do bot. Mesma regra das chaves de IA: entram, não saem. O
+// painel recebe de volta só se está preenchido ou não.
+function comandoBot(state, action, actor) {
+  if (!actor?.admin) throw new Error('Esta ação é exclusiva do apresentador.');
+  if (action.type !== 'bot:config') throw new Error('Ação do bot desconhecida.');
+  const atual = state.discord || {};
+  const limpa = (valor, antigo, nome, formato) => {
+    if (valor === undefined || valor === null) return antigo || '';
+    const texto = String(valor).trim();
+    if (!texto || texto.startsWith('••••')) return antigo || '';
+    if (texto === '-') return '';
+    if (texto.length > 200 || /\s/.test(texto)) throw new Error(nome + ': formato inválido.');
+    if (formato && !formato.test(texto)) throw new Error(nome + ': formato inválido.');
+    return texto;
+  };
+  state.discord = {
+    appId: limpa(action.appId, atual.appId, 'ID do aplicativo', /^\d{5,25}$/),
+    publicKey: limpa(action.publicKey, atual.publicKey, 'Chave pública', /^[0-9a-fA-F]{64}$/),
+    token: limpa(action.token, atual.token, 'Token do bot'),
+    guildId: limpa(action.guildId, atual.guildId, 'ID do servidor', /^\d{5,25}$/),
+    canalAvisos: limpa(action.canalAvisos, atual.canalAvisos, 'Canal de avisos', /^\d{5,25}$/),
+  };
+  return estadoDoBot(state);
+}
+
+// O que o painel vê: se cada campo está preenchido, nunca o valor.
+function estadoDoBot(state) {
+  const d = state.discord || {};
+  return {
+    appId: d.appId || '',
+    guildId: d.guildId || '',
+    canalAvisos: d.canalAvisos || '',
+    temChavePublica: Boolean(d.publicKey),
+    temToken: Boolean(d.token),
+    pronto: Boolean(d.appId && d.publicKey && d.token),
+  };
+}
+
+// Interações do Discord. A assinatura é conferida antes de qualquer coisa:
+// sem isso, quem descobrisse o endereço poderia fingir ser o Discord e mandar
+// o bot dar cargo a quem quisesse.
+async function discord(request, env) {
+  const cru = await request.text();
+  if (cru.length > 100000) return json({ error: 'Corpo grande demais.' }, 413);
+  const chave = await roomRequest(env, 'discord-chave', {}).then(r => r.json()).catch(() => null);
+  const publica = chave?.publicKey || '';
+  if (!publica) return new Response('bot sem configuração', { status: 503 });
+  const confere = await assinaturaConfere(
+    cru,
+    request.headers.get('x-signature-ed25519'),
+    request.headers.get('x-signature-timestamp'),
+    publica,
+  );
+  if (!confere) return new Response('assinatura inválida', { status: 401 });
+  let interacao;
+  try { interacao = JSON.parse(cru); } catch { return new Response('corpo inválido', { status: 400 }); }
+  return roomRequest(env, 'discord-interacao', { interacao });
 }
 
 function roomRequest(env, path, body) {
@@ -290,6 +352,7 @@ async function redeem(request, env) {
 
 async function handle(request, env, url) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+  if (request.method === 'POST' && url.pathname === '/discord') return discord(request, env);
   if (request.method === 'POST' && url.pathname === '/eventsub') return eventsub(request, env);
   if (request.method === 'GET' && url.pathname === '/login') return login(url, env);
   if (request.method === 'GET' && url.pathname === '/oauth/callback') return callback(url, env);
@@ -376,6 +439,17 @@ export class Giro {
         if (state.round?.phase !== 'prizeSpin') throw error;
       }
     }
+    // A chave pública do bot, para o Worker conferir a assinatura. É pública
+    // por definição: serve só para verificar, nunca para assinar.
+    if (path === '/discord-chave') {
+      return json({ publicKey: state.discord?.publicKey || '' });
+    }
+    if (path === '/discord-interacao') {
+      settleDynamics(state, now);
+      const resposta = await responderInteracao(state, body.interacao || {});
+      sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
+      return resposta;
+    }
     if (path === '/chat-status') {
       if (!['off', 'pending', 'enabled'].includes(status)) return json({ error: 'Estado inválido.' }, 400);
       state.chatStatus = status;
@@ -410,9 +484,11 @@ export class Giro {
     // As da IA usam ia: e ficam só aqui no Worker. Elas mexem em chave de API,
     // que não pode nem passar perto do motor compartilhado com o navegador.
     const daIA = action && typeof action.type === 'string' && action.type.startsWith('ia:');
+    const doBot = action && typeof action.type === 'string' && action.type.startsWith('bot:');
     if (action) {
       try {
-        if (daIA) comandoIA(state, action, actor);
+        if (doBot) comandoBot(state, action, actor);
+        else if (daIA) comandoIA(state, action, actor);
         else if (dinamica) dynamicsCommand(state, action, actor, now);
         else command(state, action, actor, now);
       } catch (error) { return json({ error: error.message }, 409); }
@@ -434,11 +510,13 @@ export class Giro {
       // Só a apresentadora vê o estado das chaves, e mesmo ela vê apenas os
       // quatro últimos caracteres: a chave inteira não sai do Worker.
       view.ia = {
-        chaves: estadoDasChaves(state.ia, state.iaChaves || [], now),
+        chaves: estadoDasChaves(state, now),
         config: { ...IA_PADRAO, ...(state.iaConfig || {}) },
+        provedores: Object.entries(PROVEDORES).map(([id, p]) => ({ id, nome: p.nome, onde: p.onde })),
         ultimoErro: state.ia?.ultimoErro || '',
         max: MAX_CHAVES,
       };
+      view.bot = estadoDoBot(state);
       view.referralsPaused = state.referralsEnabled === false;
       view.referralTotal = sql.exec('SELECT COUNT(*) AS total FROM referrals').toArray()[0]?.total || 0;
       view.referralRanking = sql.exec('SELECT referrer_id AS id, referrer_login AS login, referrer_name AS name, COUNT(*) AS total FROM referrals GROUP BY referrer_id ORDER BY total DESC LIMIT 100').toArray();

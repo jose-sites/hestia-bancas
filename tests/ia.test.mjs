@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  MAX_CHAVES, estadoDasChaves, fimDaChave, iaVazia, perguntarIA, salvarChaves,
+  MAX_CHAVES, estadoDasChaves, fimDaChave, iaVazia, perguntarIA, salvarChaves, salvarProvedores,
 } from '../backend/ia.js';
 
 const AGORA = 1_700_000_000_000;
@@ -39,7 +39,7 @@ test('a chave nunca aparece inteira, só os quatro últimos', () => {
   assert.equal(fimDaChave('abc'), '••••');
   assert.equal(fimDaChave(''), '••••');
   // O estado para o painel não pode carregar a chave em campo nenhum.
-  const estado = estadoDasChaves(iaVazia(), ['xai-segredo-total-9999'], AGORA);
+  const estado = estadoDasChaves({ ia: iaVazia(), iaChaves: ['xai-segredo-total-9999'] }, AGORA);
   assert.equal(JSON.stringify(estado).includes('segredo'), false);
   assert.equal(estado[0].fim, '••••9999');
 });
@@ -67,7 +67,7 @@ test('chave que estoura o limite sai de cena e a próxima assume na hora', async
   assert.deepEqual(buscar.tentadas, ['k-um', 'k-dois']);
   // A que estourou fica de castigo e nem é tentada na pergunta seguinte.
   assert.ok(state.ia.castigo[0] > AGORA);
-  const estado = estadoDasChaves(state.ia, state.iaChaves, AGORA);
+  const estado = estadoDasChaves(state, AGORA);
   assert.equal(estado[0].livre, false);
   assert.equal(estado[0].motivo, 'limite');
   assert.equal(estado[1].livre, true);
@@ -142,7 +142,9 @@ test('sem chave cadastrada não tenta rede nenhuma', async () => {
 });
 
 test('o sistema e as mensagens vão no corpo, na ordem certa', async () => {
+  // Posição marcada como "outro": aí valem o endereço e o modelo gerais.
   const state = baseState(['k-um']);
+  state.iaProvedores = ['outro'];
   let corpo;
   const buscar = fingeFetch((_, enviado) => { corpo = enviado; return respostaOk('ok'); });
   await perguntarIA(state, {
@@ -202,4 +204,64 @@ test('o padrão é a Groq, com Q, e não a Grok da xAI', async () => {
   await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
   assert.equal(endereco, 'https://api.groq.com/openai/v1/chat/completions');
   assert.equal(endereco.includes('x.ai'), false);
+});
+
+test('cada posição pode ter provedor próprio, com cota separada', async () => {
+  const state = { iaChaves: ['k-groq', 'k-gemini'], ia: iaVazia() };
+  salvarProvedores(state, ['groq', 'gemini']);
+  const enderecos = [];
+  const buscar = async (url, init) => {
+    enderecos.push(url);
+    // O primeiro provedor está no teto; o segundo responde.
+    if (url.includes('groq')) return { ok: false, status: 429, json: async () => ({}), headers: { get: () => null } };
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'veio do segundo' } }] }), headers: new Map() };
+  };
+  const r = await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
+  assert.equal(r.texto, 'veio do segundo');
+  assert.equal(r.chave, 1);
+  assert.ok(enderecos[0].includes('api.groq.com'));
+  assert.ok(enderecos[1].includes('generativelanguage.googleapis.com'));
+});
+
+test('o modelo certo vai junto com o provedor de cada posição', async () => {
+  const state = { iaChaves: ['', 'k'], ia: iaVazia() };
+  salvarProvedores(state, ['groq', 'gemini']);
+  let corpo;
+  const buscar = async (url, init) => {
+    corpo = JSON.parse(init.body);
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'ok' } }] }), headers: new Map() };
+  };
+  state.ia.proxima = 1;
+  await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
+  assert.ok(corpo.model.startsWith('gemini'));
+});
+
+test('provedor desconhecido é recusado antes de ser guardado', () => {
+  const state = { iaChaves: [], ia: iaVazia() };
+  assert.throws(() => salvarProvedores(state, ['groq', 'inventado']), /Posição 2/);
+});
+
+test('o estado do painel mostra o provedor e nunca a chave', () => {
+  const state = { iaChaves: ['segredo-aaaa', 'segredo-bbbb'], ia: iaVazia() };
+  salvarProvedores(state, ['gemini', 'groq']);
+  const estado = estadoDasChaves(state, AGORA);
+  assert.equal(estado[0].provedorNome, 'Google Gemini');
+  assert.equal(estado[0].fim, '••••aaaa');
+  assert.equal(estado[3].vazia, true);
+  assert.equal(JSON.stringify(estado).includes('segredo'), false);
+});
+
+test('posição vazia no meio não desloca o provedor das outras', async () => {
+  // Compactar a lista faria a chave da posição 3 ser usada com o endereço da
+  // posição 1. A posição é o que liga a chave ao provedor dela.
+  const state = { iaChaves: ['', '', 'k-gemini'], ia: iaVazia() };
+  salvarProvedores(state, ['groq', 'groq', 'gemini']);
+  let endereco;
+  const buscar = async (url) => {
+    endereco = url;
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'ok' } }] }), headers: new Map() };
+  };
+  const r = await perguntarIA(state, { mensagens: [] }, { agora: AGORA, fetch: buscar });
+  assert.equal(r.chave, 2);
+  assert.ok(endereco.includes('generativelanguage.googleapis.com'));
 });
