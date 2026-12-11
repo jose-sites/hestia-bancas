@@ -4,6 +4,8 @@ import { bananaFromChat, dynamicsCommand, dynamicsSnapshot, settleDynamics } fro
 import { IA_PADRAO, MAX_CHAVES, PROVEDORES, estadoDasChaves, salvarChaves, salvarProvedores } from './ia.js';
 import { assinaturaConfere, registrarComandos } from './discord.js';
 import { listaDeComandos, responderInteracao } from './bot.js';
+import { avisosPendentes } from './avisos.js';
+import { mandarNoCanal } from './discord.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -250,6 +252,24 @@ async function callback(url, env) {
   return redirect(destination.href);
 }
 
+// Posta no canal o que mudou desde a última vez. Falha de rede aqui não pode
+// atrapalhar a resposta do site: o aviso é extra, a roleta é o principal.
+async function soltarAvisos(state) {
+  const canal = state.discord?.canalAvisos;
+  const token = state.discord?.token;
+  if (!canal || !token) return false;
+  const lista = avisosPendentes(state).slice(0, 4);
+  if (!lista.length) return false;
+  for (const aviso of lista) {
+    try {
+      await mandarNoCanal(canal, aviso.conteudo || '', {
+        token, extra: { embeds: aviso.embeds },
+      });
+    } catch { /* o aviso é extra; a rodada segue sem ele */ }
+  }
+  return true;
+}
+
 // Ações ia:* do painel. Só a apresentadora mexe nisto, e a chave em si nunca
 // sai deste Worker: o painel manda a chave nova e recebe de volta só a máscara.
 function comandoIA(state, action, actor) {
@@ -275,8 +295,18 @@ function comandoIA(state, action, actor) {
 
 // Credenciais do bot. Mesma regra das chaves de IA: entram, não saem. O
 // painel recebe de volta só se está preenchido ou não.
-function comandoBot(state, action, actor) {
+async function comandoBot(state, action, actor) {
   if (!actor?.admin) throw new Error('Esta ação é exclusiva do apresentador.');
+  // Manda a lista de comandos para o Discord. Ele troca tudo pelo que for
+  // enviado, então o que está no código é o que passa a existir lá.
+  if (action.type === 'bot:comandos') {
+    const d = state.discord || {};
+    if (!d.appId || !d.token) throw new Error('Preencha o ID do aplicativo e o token primeiro.');
+    const r = await registrarComandos(d.appId, listaDeComandos(), { token: d.token });
+    if (!r.ok) throw new Error('O Discord recusou: ' + r.erro);
+    state.discord.comandosEm = Date.now();
+    return estadoDoBot(state);
+  }
   if (action.type !== 'bot:config') throw new Error('Ação do bot desconhecida.');
   const atual = state.discord || {};
   const limpa = (valor, antigo, nome, formato) => {
@@ -305,6 +335,7 @@ function estadoDoBot(state) {
     appId: d.appId || '',
     guildId: d.guildId || '',
     canalAvisos: d.canalAvisos || '',
+    comandosEm: d.comandosEm || 0,
     temChavePublica: Boolean(d.publicKey),
     temToken: Boolean(d.token),
     pronto: Boolean(d.appId && d.publicKey && d.token),
@@ -487,16 +518,21 @@ export class Giro {
     const doBot = action && typeof action.type === 'string' && action.type.startsWith('bot:');
     if (action) {
       try {
-        if (doBot) comandoBot(state, action, actor);
+        if (doBot) await comandoBot(state, action, actor);
         else if (daIA) comandoIA(state, action, actor);
         else if (dinamica) dynamicsCommand(state, action, actor, now);
         else command(state, action, actor, now);
       } catch (error) { return json({ error: error.message }, 409); }
       if (action.type === 'removeReferral') sql.exec('DELETE FROM referrals WHERE viewer_id = ?', action.viewerId);
+      await soltarAvisos(state);
       sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
-    } else if (settleDynamics(state, now)) {
-      // Prazos vencidos das mesas avançam na própria consulta, como o settle das roletas.
-      sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
+    } else {
+      // Prazos vencidos das mesas avançam na própria consulta, como o settle
+      // das roletas. Os avisos saem junto, para o Discord acompanhar o que
+      // muda sozinho, como o fim de uma corrida.
+      const andou = settleDynamics(state, now);
+      const avisou = await soltarAvisos(state);
+      if (andou || avisou) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
     }
     const view = snapshot(state, actor, now);
     view.dynamics = dynamicsSnapshot(state, actor, now, chaveObs || '');

@@ -190,3 +190,95 @@ test('comando desconhecido não derruba o bot', async () => {
   const outro = await responderInteracao({}, { type: 99 });
   assert.match((await corpoDe(outro)).data.content, /Não sei lidar/);
 });
+
+test('/pistas lista as quatro com a arma de cada uma', async () => {
+  const corpo = await corpoDe(await responderInteracao(salaComRodada(), comando('pistas')));
+  for (const esperado of ['Corrida de Cavalos', 'Corrida Espacial', 'Escalada do Macaco', 'Fuga da Lava']) {
+    assert.ok(corpo.data.content.includes(esperado), 'falta ' + esperado);
+  }
+  assert.match(corpo.data.content, /joga lama/);
+  assert.match(corpo.data.content, /joga pedra/);
+});
+
+test('/ajuda lista todos os comandos que existem de verdade', async () => {
+  const corpo = await corpoDe(await responderInteracao({}, comando('ajuda')));
+  for (const c of listaDeComandos()) {
+    assert.ok(corpo.data.content.includes('/' + c.name), 'falta /' + c.name);
+  }
+});
+
+test('/proximo diz quando é, e avisa quando já tem sorteio aberto', async () => {
+  const aberta = await corpoDe(await responderInteracao(salaComRodada(), comando('proximo')));
+  assert.match(aberta.data.content, /agora/);
+
+  const marcado = { round: null, agendado: { titulo: 'Sorteio das 18h', quando: AGORA + 86400000 } };
+  const corpo = await corpoDe(await responderInteracao(marcado, comando('proximo')));
+  assert.match(corpo.data.content, /Sorteio das 18h/);
+
+  const vazio = await corpoDe(await responderInteracao({ round: null }, comando('proximo')));
+  assert.match(vazio.data.content, /Nenhum sorteio marcado/);
+});
+
+test('/perfil conta as vitórias de quem chamou', async () => {
+  const sala = salaComRodada({
+    history: [
+      { person: { name: 'Bia' }, prize: 'VIP', cancelled: false, revealAt: AGORA - 1 },
+      { person: { name: 'Bia' }, prize: 'Gift', cancelled: false, revealAt: AGORA - 1 },
+      { person: { name: 'Bia' }, prize: 'Cancelado', cancelled: true, revealAt: AGORA - 1 },
+    ],
+  });
+  const interacao = {
+    type: TIPO.COMANDO, data: { name: 'perfil' },
+    member: { user: { id: 'u1', username: 'bia', global_name: 'Bia' }, permissions: '0' },
+  };
+  const corpo = await corpoDe(await responderInteracao(sala, interacao));
+  assert.match(corpo.data.content, /2 prêmios/);
+  assert.match(corpo.data.content, /VIP/);
+  assert.equal(corpo.data.content.includes('Cancelado'), false);
+});
+
+test('/perfil de quem nunca ganhou convida em vez de deixar no vácuo', async () => {
+  const interacao = {
+    type: TIPO.COMANDO, data: { name: 'perfil' },
+    member: { user: { id: 'u9', username: 'novato' }, permissions: '0' },
+  };
+  const corpo = await corpoDe(await responderInteracao(salaComRodada(), interacao));
+  assert.match(corpo.data.content, /ainda não ganhou/);
+});
+
+test('/sorteio tira nomes sem repetir ninguém', async () => {
+  const interacao = {
+    type: TIPO.COMANDO,
+    data: { name: 'sorteio', options: [{ name: 'entre', value: 'ana, bia, caio, duda' }, { name: 'quantos', value: 3 }] },
+    member: { user: { id: 'u1' }, permissions: '0' },
+  };
+  const corpo = await corpoDe(await responderInteracao({}, interacao));
+  const nomes = corpo.data.content.match(/\*\*([^*]+)\*\*/g).join('|');
+  const escolhidos = ['ana', 'bia', 'caio', 'duda'].filter(n => nomes.includes(n));
+  assert.equal(escolhidos.length, 3);
+  // Ninguém sai duas vezes.
+  for (const n of escolhidos) {
+    assert.equal(nomes.split(n).length - 1, 1);
+  }
+});
+
+test('/sorteio com um nome só explica em vez de sortear', async () => {
+  const interacao = {
+    type: TIPO.COMANDO, data: { name: 'sorteio', options: [{ name: 'entre', value: 'ana' }] },
+    member: { user: { id: 'u1' }, permissions: '0' },
+  };
+  const corpo = await corpoDe(await responderInteracao({}, interacao));
+  assert.match(corpo.data.content, /pelo menos dois nomes/);
+});
+
+test('/numero fica dentro da faixa pedida', async () => {
+  for (const ate of [1, 6, 100]) {
+    const interacao = {
+      type: TIPO.COMANDO, data: { name: 'numero', options: [{ name: 'ate', value: ate }] },
+      member: { user: { id: 'u1' }, permissions: '0' },
+    };
+    const corpo = await corpoDe(await responderInteracao({}, interacao));
+    const valor = Number(corpo.data.content.match(/\*\*(\d+)\*\*/)[1]);
+    assert.ok(valor >= 1 && valor <= ate, `${valor} fora de 1..${ate}`);
+  }
+});

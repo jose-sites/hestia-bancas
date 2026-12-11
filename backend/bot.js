@@ -9,6 +9,7 @@
 // isso, e é o que faz valer a pena ser um bot próprio.
 
 import { GAMES, PISTAS, armaDe } from '../docs/dynamics.js';
+import { COR } from './avisos.js';
 import {
   TIPO, RESPOSTA, acharCargo, ehAdminDoServidor, garantirCargo, darCargo,
   lerComando, mensagem, respostaJson,
@@ -23,6 +24,20 @@ export function listaDeComandos() {
     { name: 'corrida', description: 'A dinâmica que está rolando na sala', type: 1 },
     { name: 'ganhadores', description: 'Os últimos prêmios entregues', type: 1 },
     { name: 'indicacoes', description: 'Quem mais trouxe gente para a live', type: 1 },
+    { name: 'pistas', description: 'As dinâmicas que existem na sala', type: 1 },
+    { name: 'ajuda', description: 'Tudo que o bot sabe fazer', type: 1 },
+    { name: 'proximo', description: 'Quando é o próximo sorteio', type: 1 },
+    {
+      name: 'perfil', description: 'Quantas vezes alguém participou e ganhou', type: 1,
+      options: [{ name: 'pessoa', description: 'Deixe vazio para ver o seu', type: 6, required: false }],
+    },
+    { name: 'sorteio', description: 'Um sorteio rápido aqui no Discord, sem passar pelo site', type: 1,
+      options: [
+        { name: 'entre', description: 'Nomes separados por vírgula', type: 3, required: true },
+        { name: 'quantos', description: 'Quantos sortear (padrão 1)', type: 4, required: false },
+      ] },
+    { name: 'numero', description: 'Sorteia um número de 1 até o que você pedir', type: 1,
+      options: [{ name: 'ate', description: 'Número máximo', type: 4, required: true }] },
     {
       name: 'cargo', description: 'Criar e dar cargos (só administração do servidor)', type: 1,
       options: [
@@ -104,6 +119,65 @@ function textoDosGanhadores(state) {
   return lista.map(h => `• **${semAcento(h.person?.name)}** — ${semAcento(h.prize)}`).join('\n');
 }
 
+function textoDasPistas() {
+  return PISTAS.map(id => {
+    const j = GAMES[id];
+    return `• **${j.nome}** — joga ${armaDe(id).nome}\n  ${j.resumo}`;
+  }).join('\n');
+}
+
+function textoDaAjuda() {
+  return listaDeComandos().map(c => `• **/${c.name}** — ${c.description}`).join('\n');
+}
+
+function textoDoProximo(state) {
+  const r = state.round;
+  if (r?.phase === 'open') return 'Tem sorteio aberto **agora**: ' + linkDoSite(state);
+  const agendado = state.agendado;
+  if (agendado?.quando && agendado.quando > Date.now()) {
+    const data = new Date(agendado.quando).toLocaleString('pt-BR', {
+      day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+      timeZone: 'America/Sao_Paulo',
+    });
+    return `Próximo: **${semAcento(agendado.titulo) || 'sorteio'}** em **${data}**.`;
+  }
+  return 'Nenhum sorteio marcado ainda. Fica de olho na live.';
+}
+
+// Perfil: conta o que o site já sabe. Sem IA, sem banco novo.
+function textoDoPerfil(state, nome) {
+  const historico = state.history || [];
+  const vitorias = historico.filter(h => !h.cancelled &&
+    String(h.person?.name || '').toLowerCase() === String(nome || '').toLowerCase());
+  if (!nome) return 'Não consegui ver quem é você.';
+  if (!vitorias.length) return `**${semAcento(nome)}** ainda não ganhou nada por aqui. Tem que entrar na roleta!`;
+  const lista = vitorias.slice(0, 5).map(h => `• ${semAcento(h.prize)}`).join('\n');
+  return `**${semAcento(nome)}** já levou ${vitorias.length} ${vitorias.length === 1 ? 'prêmio' : 'prêmios'}:\n${lista}`;
+}
+
+// Sorteio rápido, sem passar pelo site. Usa o sorteador do navegador, que é
+// o mesmo criptográfico usado na roleta.
+function sorteioRapido(entrada, quantos) {
+  const nomes = String(entrada || '').split(',').map(n => n.trim()).filter(Boolean);
+  if (nomes.length < 2) return 'Preciso de pelo menos dois nomes, separados por vírgula.';
+  const quantidade = Math.max(1, Math.min(nomes.length, Number(quantos) || 1));
+  const resto = [...nomes];
+  const sorteados = [];
+  while (sorteados.length < quantidade) {
+    const bytes = new Uint32Array(1);
+    crypto.getRandomValues(bytes);
+    sorteados.push(resto.splice(bytes[0] % resto.length, 1)[0]);
+  }
+  return `🎲 De ${nomes.length}: **${sorteados.join('**, **')}**`;
+}
+
+function numeroSorteado(ate) {
+  const teto = Math.max(1, Math.min(1000000, Number(ate) || 1));
+  const bytes = new Uint32Array(1);
+  crypto.getRandomValues(bytes);
+  return `🎲 De 1 a ${teto}: **${(bytes[0] % teto) + 1}**`;
+}
+
 // Cargos. Só a administração do servidor mexe nisto: dar cargo é poder, e o
 // comando fica visível para todo mundo na lista do Discord.
 async function comandoDeCargo(state, interacao, opcoes) {
@@ -154,6 +228,25 @@ export async function responderInteracao(state, interacao, opcoes = {}) {
     case 'ganhadores': return mensagem(textoDosGanhadores(state), { soParaVoce: false });
     case 'indicacoes': return mensagem(
       'O ranking de indicações fica em ' + linkDoSite(state), { soParaVoce: false });
+    case 'pistas': return mensagem(textoDasPistas(), { soParaVoce: false });
+    case 'ajuda': return mensagem(textoDaAjuda());
+    case 'proximo': return mensagem(textoDoProximo(state), { soParaVoce: false });
+    case 'perfil': {
+      const quem = lerComando(interacao);
+      const alvo = quem.opcoes.pessoa
+        ? (interacao.data?.resolved?.users?.[quem.opcoes.pessoa]?.global_name
+          || interacao.data?.resolved?.users?.[quem.opcoes.pessoa]?.username)
+        : (quem.usuario?.global_name || quem.usuario?.username);
+      return mensagem(textoDoPerfil(state, alvo), { soParaVoce: false });
+    }
+    case 'sorteio': {
+      const { opcoes: o } = lerComando(interacao);
+      return mensagem(sorteioRapido(o.entre, o.quantos), { soParaVoce: false });
+    }
+    case 'numero': {
+      const { opcoes: o } = lerComando(interacao);
+      return mensagem(numeroSorteado(o.ate), { soParaVoce: false });
+    }
     case 'cargo': return comandoDeCargo(state, interacao, opcoes);
     default: return mensagem('Não conheço esse comando.');
   }
