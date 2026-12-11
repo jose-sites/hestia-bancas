@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureEmailFromChat, command, confirmFromChat, emptyState, snapshot, SPIN_MS, spinAngle, spinProgress, wheelTarget } from '../docs/engine.js';
+import { captureEmailFromChat, command, confirmFromChat, demoState, emptyState, snapshot, SPIN_MS, spinAngle, spinProgress, wheelTarget } from '../docs/engine.js';
 import { parseContactEmail } from '../docs/contact.js';
 
 const admin = { id: 'owner', name: 'Hestia', admin: true };
@@ -284,4 +284,29 @@ test('chat captura apenas e-mail do vencedor após resultado e não sobrescreve 
   assert.equal(captureEmailFromChat(state, users[0].id, 'canal', 'novo@gmail.com', 'canal', now), false);
   state.history[0].contactEmail = '';
   assert.equal(captureEmailFromChat(state, users[0].id, 'canal', 'tardio@gmail.com', 'canal', now + 31 * 60000), false);
+});
+
+test('rodada antiga sem a lista de retirados não quebra a visão', () => {
+  const state = emptyState();
+  state.round = { id: 'r', title: 'Antiga', phase: 'closed', endAt: Date.now() + 60000,
+    minutes: 5, claimSeconds: 25, cooldown: 0, people: [{ id: 'a', name: 'Ana' }],
+    pending: [], rejected: [], waiting: [], winner: null, spin: null, claimAt: 0, result: null };
+  delete state.round.skipped;
+  const view = snapshot(state, null);
+  assert.equal(view.round.roster.length, 1);
+  assert.equal(view.round.roster[0].name, 'Ana');
+});
+
+test('sortear outra pessoa limpa a confirmação da anterior', () => {
+  const now = Date.now();
+  const state = demoState(now);
+  act(state, 'close', admin, now);
+  act(state, 'spinPeople', admin, now);
+  const depoisDoGiro = now + SPIN_MS + 10;
+  act(state, 'claim', { id: state.round.winner.id, name: state.round.winner.name }, depoisDoGiro);
+  assert.equal(state.round.confirmation, 'site');
+  act(state, 'spinPrize', admin, depoisDoGiro);
+  const fim = depoisDoGiro + SPIN_MS + 10;
+  act(state, 'spinPeople', admin, fim);
+  assert.equal(state.round.confirmation, '', 'a confirmação anterior ficou guardada');
 });

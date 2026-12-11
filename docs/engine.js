@@ -113,7 +113,7 @@ export function snapshot(raw, actor, now = Date.now()) {
   const rejected = round?.rejected || [];
   const queuePosition = waiting.findIndex(p => p.id === actor?.id);
   const participantStatus = joined ? 'approved' : queuePosition >= 0 ? 'waiting' : pending.some(p => p.id === actor?.id) ? 'pending' : rejected.some(p => p.id === actor?.id) ? 'rejected' : 'none';
-  const displayRoster = round?.people.filter(p => !round.skipped.includes(p.id)) || [];
+  const displayRoster = round?.people.filter(p => !(round.skipped || []).includes(p.id)) || [];
   const storedSpin = round?.spin;
   let spin = null;
   if (storedSpin) {
@@ -323,6 +323,7 @@ export function command(state, action, actor, now = Date.now()) {
       require(pool.length > 0, 'Não há outros participantes nesta rodada.');
       round.skipped = skipped;
       round.result = null;
+      round.confirmation = '';
       const winner = pool[randomIndex(pool.length)];
       round.winner = winner;
       round.spin = { stage: 'people', start: now, entries: pool, index: pool.findIndex(p => p.id === winner.id) };
