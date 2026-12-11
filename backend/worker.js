@@ -1,5 +1,6 @@
 import { captureEmailFromChat, clearHistory, command, confirmFromChat, emptyState, snapshot } from '../docs/engine.js';
 import { parseReferralPhrase, validReferral } from '../docs/referrals.js';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from '../docs/dynamics.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -282,7 +283,9 @@ async function handle(request, env, url) {
     sessionId: user.sid, expires: user.exp,
   } : null;
   if (logout) return roomRequest(env, 'logout', { actor });
-  if (!mutation) return roomRequest(env, 'state', { actor });
+  // A tela do OBS manda a chave da dinâmica para poder assistir sem sessão.
+  const chaveObs = (url.searchParams.get('chave') || '').slice(0, 64);
+  if (!mutation) return roomRequest(env, 'state', { actor, chaveObs });
   const action = await readJson(request, 2048);
   if (!action || typeof action.type !== 'string') return json({ error: 'Ação inválida.' }, 400);
   return roomRequest(env, 'action', { action, actor });
@@ -322,7 +325,7 @@ export class Giro {
   }
 
   async fetch(request) {
-    const { action, actor, id, exp, status, eventId, chatterId, channelId, sentAt, ownerId, text, viewer, referrer } = await request.json();
+    const { action, actor, chaveObs, id, exp, status, eventId, chatterId, channelId, sentAt, ownerId, text, viewer, referrer } = await request.json();
     const path = new URL(request.url).pathname;
     const now = Date.now();
     const sql = this.storage.sql;
@@ -374,13 +377,21 @@ export class Giro {
       if (confirmed || captured) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
       return json({ ok: true, confirmed, captured });
     }
+    // Ações das dinâmicas usam o prefixo dyn: e vão para o motor próprio.
+    const dinamica = action && typeof action.type === 'string' && action.type.startsWith('dyn:');
     if (action) {
-      try { command(state, action, actor, now); }
-      catch (error) { return json({ error: error.message }, 409); }
+      try {
+        if (dinamica) dynamicsCommand(state, action, actor, now);
+        else command(state, action, actor, now);
+      } catch (error) { return json({ error: error.message }, 409); }
       if (action.type === 'removeReferral') sql.exec('DELETE FROM referrals WHERE viewer_id = ?', action.viewerId);
+      sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
+    } else if (settleDynamics(state, now)) {
+      // Prazos vencidos das mesas avançam na própria consulta, como o settle das roletas.
       sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
     }
     const view = snapshot(state, actor, now);
+    view.dynamics = dynamicsSnapshot(state, actor, now, chaveObs || '');
     view.referralsEnabled = state.chatStatus === 'enabled' && state.referralsEnabled !== false;
     if (actor) {
       view.myReferralCount = sql.exec('SELECT COUNT(*) AS total FROM referrals WHERE referrer_id = ?', actor.id).toArray()[0]?.total || 0;

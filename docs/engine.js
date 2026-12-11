@@ -355,7 +355,8 @@ export function command(state, action, actor, now = Date.now()) {
     case 'deliver': {
       const entry = state.history.find(h => h.id === action.id && h.revealAt <= now);
       require(entry && !entry.cancelled, 'Entrega indisponível.');
-      if (entry.platform) require(entry.contactEmail, 'Informe o e-mail da plataforma antes de marcar como entregue.');
+      // O e-mail é opcional: se a pessoa mandar, fica salvo; se não, a entrega
+      // pode ser combinada por outro caminho e marcada normalmente.
       entry.delivered = true;
       if (round?.result?.id === entry.id) round.result.delivered = true;
       return;

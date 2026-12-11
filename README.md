@@ -48,6 +48,39 @@ O GitHub Pages serve a interface. O Worker incluído em `backend/` recebe o logi
 
 Em cada rodada, a primeira roleta sorteia com chances iguais entre todas as contas elegíveis. Quando há mais de dez nomes, a roda mostra uma amostra para manter a leitura e inclui a pessoa selecionada. Na segunda roleta, a chance de cada prêmio é seu peso dividido pela soma dos pesos dos itens em estoque. A entrega acontece pela forma que o apresentador combinar com o vencedor.
 
+## Dinâmicas
+
+A página **Dinâmicas** abre uma sala com seis jogos. Quem participa sai do sorteio entre os aprovados da rodada atual, ou de uma lista de nomes digitada para testar.
+
+| Dinâmica | Quem vê por padrão | Como termina |
+| --- | --- | --- |
+| 🐎 Corrida de Cavalos | só a apresentadora e o OBS | os primeiros a cruzar a linha |
+| 🐒 Escalada do Macaco | só a apresentadora e o OBS | os primeiros a chegar no topo |
+| ⚽ Disputa de Pênaltis | só a apresentadora e o OBS | grupo de cinco cobranças e mata-mata |
+| 💎 Mina de Ouro | só a apresentadora e o OBS | os últimos de pé |
+| 🃏 Blackjack | todo mundo no site | maior banca depois das mãos |
+| 🎴 Bacará | todo mundo no site | maior banca depois das mãos |
+
+A visibilidade de cada dinâmica pode ser trocada no controle. O tamanho do pódio e os prêmios de cada posição (por exemplo `Banca dobrada, 30 reais, 20 reais`) são configurados ao criar.
+
+### Mesas de 3 a 30 lugares
+
+**Mesa única** monta exatamente o número de lugares sorteados: 3, 6, 7, 8, 9, 10, 11 e assim por diante até 30, numa mesa que cresce em filas. **Mesas de cassino** respeita o limite real do jogo — sete lugares no blackjack, quatorze no bacará — e divide o pessoal em mesas paralelas equilibradas. Com 25 pessoas no blackjack, por exemplo, saem mesas de 7, 6, 6 e 6.
+
+### Jogadas pelo celular
+
+No blackjack e no bacará, cada pessoa abre o site no celular e vê os próprios botões: **Pedir carta, Parar, Dobrar e Dividir** no blackjack, **Punto, Banco e Empate** no bacará. Quem não responde dentro do prazo entra no automático pela estratégia básica e passa a jogar sozinho nas mãos seguintes, para a mesa não travar. Cada mão também tem um teto de tempo próprio: mesmo com trinta pessoas ausentes, nenhuma mão passa de cerca de setenta e cinco segundos.
+
+As regras seguem o cassino de verdade. Blackjack paga 3:2, o dealer para em todo 17 (ou pede no 17 leve, se marcado), e a carta tapada só aparece depois que todo mundo joga. O bacará usa a tabela oficial da terceira carta do Punto Banco: Punto pede com 0 a 5 e para com 6 ou 7; Banco decide pelo próprio total e pela carta que Punto tirou. Banco paga 1:1 menos a comissão de 5%, Punto paga 1:1 e Empate paga 8:1 devolvendo as apostas de Punto e Banco.
+
+### Tela do OBS
+
+As dinâmicas restritas não aparecem para o público, e a janela do OBS entra sem login. Por isso o controle mostra um botão **Abrir tela do OBS** com uma chave própria da dinâmica. Esse link só deixa assistir: não dá nenhum controle e não revela os IDs das contas. Use dimensões como `1600 × 900` na fonte Navegador.
+
+### Arquivos
+
+A sala vive em arquivos novos, separados do resto: `docs/dynamics.js` (regras e sorteios), `docs/dynamics-ui.js` (desenho da tela) e `docs/dynamics.css` (estilo). Em `docs/index.html`, a seção `id="dinamicas"` guarda os espaços que a interface preenche. Para mudar o catálogo, os tamanhos de mesa ou os prêmios padrão, mexa em `GAMES` e `defaultConfig`, no começo de `docs/dynamics.js`.
+
 ## Dados e permissões
 
 O login pede apenas a identificação básica da conta Twitch. A página pública mostra nomes e fotos dos perfis que participam, os prêmios disponíveis e o histórico de vencedores. Os IDs numéricos dos participantes, as credenciais da Twitch e os segredos do Worker ficam fora das respostas públicas. A API revela o resultado quando o giro termina. Ao clicar em sair, o servidor encerra a sessão.
@@ -58,7 +91,7 @@ Ao cadastrar um prêmio que exige e-mail, preencha **Plataforma para entrega por
 
 Se a confirmação pelo chat estiver ativada, o vencedor também pode escrever o e-mail no chat da hestiafps_ nos 30 minutos seguintes ao resultado. O site associa a mensagem pelo ID da conta Twitch sorteada. O chat não substitui um endereço já informado pelo formulário. O chat é público; o formulário é a opção privada.
 
-Em **Painel da live → Entregas → E-mail / plataforma**, a administradora pode incluir ou corrigir os dados manualmente. Para prêmios com plataforma, só é possível marcar **Entregue** após registrar um e-mail. O histórico público e a tela do OBS não recebem e-mails; cancelar o resultado apaga o contato salvo. O e-mail fica no Durable Object e só aparece para a administradora e a conta vencedora autenticada.
+Em **Painel da live → Entregas → E-mail / plataforma**, a administradora pode incluir ou corrigir os dados manualmente. O e-mail não é obrigatório: se a pessoa enviar, fica salvo; se não enviar, dá para marcar **Entregue** do mesmo jeito e combinar a entrega por outro caminho. O histórico público e a tela do OBS não recebem e-mails; cancelar o resultado apaga o contato salvo. O e-mail fica no Durable Object e só aparece para a administradora e a conta vencedora autenticada.
 
 ## Indicações da Twitch
 
