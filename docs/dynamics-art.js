@@ -47,11 +47,18 @@ export const PECAS = {
     <circle cx="29.5" cy="26" r="1.1" fill="${escuro}"/><circle cx="34.5" cy="26" r="1.1" fill="${escuro}"/>
     <path d="M28 30 Q32 33 36 30" fill="none" stroke="${escuro}" stroke-width="1.6" stroke-linecap="round"/>
   `,
-  // Banana do impulso na escalada.
+  // Banana: a arma da corrida. Precisa ler como banana num selo de 16px, onde
+  // um detalhe de 2px some. Por isso o corpo é grosso, a curva é suave e o cabo
+  // escuro é grande: sem ele, uma banana fina vira lua minguante.
   banana: () => `
-    <path d="M14 18 C14 38 28 50 48 48 C52 47 54 44 52 42 C34 44 22 34 20 16 Z" fill="#ffd94a"/>
-    <path d="M14 18 C14 36 26 47 44 46 C30 44 20 34 18 17 Z" fill="#ffe98a"/>
-    <path d="M13 14 L21 17 L19 21 L12 19 Z" fill="#7a5c22"/>
+    <path d="M13 8 C13 36 27 54 52 56 C61 56 63 48 57 45
+             C38 41 29 28 27 8 Z" fill="#e8a904"/>
+    <path d="M17 9 C18 33 30 47 52 50 C56 50 57 53 54 54
+             C29 51 16 34 15 9 Z" fill="#ffd93b"/>
+    <path d="M20 11 C22 30 31 41 46 45 C34 44 23 34 20 11 Z" fill="#fff07a"/>
+    <path d="M52 56 C61 56 63 48 57 45 C61 49 58 53 52 52 Z" fill="#6b4f1d"/>
+    <path d="M10 4 L30 4 L29 14 L12 14 Z" fill="#7a5c22"/>
+    <path d="M14 1 L26 1 L28 6 L12 6 Z" fill="#4a3614"/>
   `,
   // Bola de futebol.
   bola: () => `

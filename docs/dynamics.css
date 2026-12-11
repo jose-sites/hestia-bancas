@@ -185,3 +185,10 @@
   .dyn-badge.live::before { box-shadow: none; }
 }
 
+
+/* Alvos da banana: muitos botões curtos, que precisam caber no celular. */
+.dyn-alvos { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: .35rem; }
+.dyn-alvos .button { min-width: 0; justify-content: center; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; border-width: 2px; }
+.dyn-alvos .button:disabled { opacity: .4; }
+.dyn-me-top strong { display: inline-flex; align-items: center; gap: .4rem; }

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   GAMES, GAME_IDS, LIMITE_REAL, bacValue, bancoPede, basicStrategy, bjValue, isBlackjack,
-  dynamicsCommand, dynamicsSnapshot, playBacaraCoup, rng, seatLayout, seatPlan,
+  bananaFromChat, dynamicsCommand, dynamicsSnapshot, META, ordemPorPosicao,
+  playBacaraCoup, rng, seatLayout, seatPlan, simulateLeg,
   settleDynamics, simulateClimb, simulateMines, simulatePenalties, simulateRace,
 } from '../docs/dynamics.js';
 
@@ -189,9 +190,15 @@ test('sorteio ignora quem já foi retirado e exige rodada com gente', () => {
 
 test('público não vê dinâmica de tela, mas vê a mesa de cartas', () => {
   const state = baseState(6);
-  act(state, 'criar', { game: 'corrida' });
+  act(state, 'criar', { game: 'corrida', lanes: 4 });
   act(state, 'sortear');
-  assert.equal(dynamicsSnapshot(state, { id: 'v0', name: 'Pessoa 1' }).visivel, false);
+  const dentro = state.dynamics.players[0];
+  const fora = state.round.people.find(p => !state.dynamics.players.some(j => j.id === p.id));
+  // Quem está fora da corrida e não é a apresentadora não vê nada.
+  assert.equal(dynamicsSnapshot(state, { id: fora.id, name: fora.name }).visivel, false);
+  assert.equal(dynamicsSnapshot(state, null).visivel, false);
+  // Quem está correndo vê, senão não teria como jogar banana do celular.
+  assert.equal(dynamicsSnapshot(state, { id: dentro.id, name: dentro.name }).visivel, true);
   assert.equal(dynamicsSnapshot(state, admin).visivel, true);
   const mesa = baseState(6);
   act(mesa, 'criar', { game: 'blackjack' });
@@ -327,7 +334,7 @@ test('rodadas terminam no pódio ordenado pela banca', () => {
 test('simulação se encerra sozinha quando a animação acaba', () => {
   const state = baseState(10);
   const now = Date.now();
-  act(state, 'criar', { game: 'corrida', lanes: 10, podium: 3 }, admin, now);
+  act(state, 'criar', { game: 'mina', lanes: 10, podium: 3 }, admin, now);
   act(state, 'sortear', {}, admin, now);
   act(state, 'comecar', {}, admin, now);
   assert.equal(state.dynamics.phase, 'running');
@@ -435,4 +442,189 @@ test('mesa de cartas pública dispensa chave', () => {
   act(state, 'criar', { game: 'blackjack', lanes: 5, visibility: 'public' });
   act(state, 'sortear');
   assert.equal(dynamicsSnapshot(state, null, Date.now(), '').visivel, true);
+});
+
+// ----------------------------------------------- corrida por voltas e banana
+
+const correr = (state, n = 8, extra = {}) => {
+  const now = Date.now();
+  act(state, 'criar', { game: 'corrida', lanes: n, voltas: 3, ...extra }, admin, now);
+  act(state, 'sortear', {}, admin, now);
+  act(state, 'comecar', {}, admin, now);
+  return now;
+};
+
+test('a corrida começa correndo a primeira volta, com todo mundo saindo do zero', () => {
+  const state = baseState(10);
+  const now = correr(state, 8);
+  const c = state.dynamics.corrida;
+  assert.equal(c.volta, 1);
+  assert.equal(c.fase, 'correndo');
+  assert.deepEqual(c.partidas, new Array(8).fill(0));
+  assert.equal(c.posicao.length, 8);
+  assert.ok(c.posicao.every(p => p > 0), 'ninguém saiu do lugar na primeira volta');
+  assert.equal(c.fim - now, state.dynamics.config.voltaSegundos * 1000);
+});
+
+test('a janela de banana abre entre as voltas e fecha sozinha', () => {
+  const state = baseState(10);
+  const now = correr(state, 8);
+  const cfg = state.dynamics.config;
+  settleDynamics(state, now + cfg.voltaSegundos * 1000 + 10);
+  assert.equal(state.dynamics.corrida.fase, 'janela');
+  assert.equal(state.dynamics.corrida.volta, 1, 'a volta não pode avançar durante a janela');
+  settleDynamics(state, now + (cfg.voltaSegundos + cfg.janelaSegundos) * 1000 + 10);
+  assert.equal(state.dynamics.corrida.fase, 'correndo');
+  assert.equal(state.dynamics.corrida.volta, 2);
+});
+
+// Leva a corrida até a janela aberta da volta 1.
+function ateAJanela(state, now) {
+  const cfg = state.dynamics.config;
+  settleDynamics(state, now + cfg.voltaSegundos * 1000 + 10);
+  assert.equal(state.dynamics.corrida.fase, 'janela');
+  return now + cfg.voltaSegundos * 1000 + 10;
+}
+
+test('só quem está correndo joga banana, e nunca em si mesmo', () => {
+  const state = baseState(10);
+  const now = correr(state, 6);
+  const t = ateAJanela(state, now);
+  const dyn = state.dynamics;
+  const eu = dyn.players[0];
+  const alvo = dyn.players[1];
+  assert.throws(() => act(state, 'banana', { alvo: alvo.numero }, { id: 'ninguem', name: 'X' }, t),
+    /Só quem está correndo/);
+  assert.throws(() => act(state, 'banana', { alvo: eu.numero }, { id: eu.id, name: eu.name }, t),
+    /em você mesmo/);
+  assert.throws(() => act(state, 'banana', { alvo: 99 }, { id: eu.id, name: eu.name }, t),
+    /não está na corrida/);
+  act(state, 'banana', { alvo: alvo.numero }, { id: eu.id, name: eu.name }, t);
+  assert.equal(dyn.corrida.bananas[1], 1);
+  assert.equal(dyn.corrida.jogadas[0], 1);
+});
+
+test('a banana só vale com a janela aberta', () => {
+  const state = baseState(10);
+  const now = correr(state, 6);
+  const dyn = state.dynamics;
+  const eu = dyn.players[0];
+  assert.throws(() => act(state, 'banana', { alvo: dyn.players[1].numero },
+    { id: eu.id, name: eu.name }, now), /janela de banana está fechada/);
+});
+
+test('o teto de bananas por janela é respeitado, e zero libera geral', () => {
+  const state = baseState(10);
+  const now = correr(state, 6, { bananaMax: 3 });
+  const t = ateAJanela(state, now);
+  const dyn = state.dynamics;
+  const eu = { id: dyn.players[0].id, name: dyn.players[0].name };
+  const alvo = dyn.players[1].numero;
+  for (let i = 0; i < 3; i++) act(state, 'banana', { alvo }, eu, t);
+  assert.throws(() => act(state, 'banana', { alvo }, eu, t), /já jogou suas 3 bananas/);
+  assert.equal(dyn.corrida.bananas[1], 3);
+
+  const livre = baseState(10);
+  const now2 = correr(livre, 6, { bananaMax: 0 });
+  const t2 = ateAJanela(livre, now2);
+  const eu2 = { id: livre.dynamics.players[0].id, name: livre.dynamics.players[0].name };
+  for (let i = 0; i < 12; i++) act(livre, 'banana', { alvo: livre.dynamics.players[1].numero }, eu2, t2);
+  assert.equal(livre.dynamics.corrida.bananas[1], 12, 'com teto zero não pode haver limite');
+});
+
+test('quem leva banana anda menos na volta seguinte', () => {
+  const partidas = new Array(6).fill(100);
+  const config = { voltas: 3, bananaEfeito: 0.11, passosVolta: 90 };
+  const limpa = simulateLeg(4242, 2, 6, partidas, new Array(6).fill(0), config);
+  const comBanana = simulateLeg(4242, 2, 6, partidas, [0, 3, 0, 0, 0, 0], config);
+  assert.equal(limpa.fim[0], comBanana.fim[0], 'quem não levou banana não pode mudar');
+  assert.ok(comBanana.fim[1] < limpa.fim[1], 'três bananas tinham que atrasar');
+  const perda = (limpa.fim[1] - comBanana.fim[1]) / (limpa.fim[1] - 100);
+  assert.ok(perda > 0.2 && perda < 0.5, `perda fora do esperado: ${(perda * 100).toFixed(0)}%`);
+});
+
+test('ninguém anda para trás e a última volta não passa da meta', () => {
+  for (const semente of [1, 77, 90210]) {
+    let posicao = new Array(10).fill(0);
+    for (let volta = 1; volta <= 3; volta++) {
+      const r = simulateLeg(semente, volta, 10, posicao, new Array(10).fill(0), { voltas: 3 });
+      for (let i = 0; i < 10; i++) {
+        assert.ok(r.fim[i] >= posicao[i], 'andou para trás');
+        for (let k = 1; k < r.pista[i].length; k++) {
+          assert.ok(r.pista[i][k] >= r.pista[i][k - 1] - 1e-9, 'o caminho voltou');
+        }
+      }
+      posicao = r.fim;
+    }
+    assert.ok(Math.max(...posicao) <= META, 'passou da meta na última volta');
+  }
+});
+
+test('a mesma volta é reproduzida igual no servidor e no navegador', () => {
+  const a = simulateLeg(31337, 2, 9, new Array(9).fill(120), [0,1,0,2,0,0,0,0,0], { voltas: 3 });
+  const b = simulateLeg(31337, 2, 9, new Array(9).fill(120), [0,1,0,2,0,0,0,0,0], { voltas: 3 });
+  assert.deepEqual(a.fim, b.fim);
+  assert.deepEqual(a.pista[3], b.pista[3]);
+});
+
+test('a corrida inteira termina no pódio depois da última volta', () => {
+  const state = baseState(12);
+  let t = correr(state, 10, { voltas: 3, podium: 3 });
+  const cfg = state.dynamics.config;
+  for (let passo = 0; passo < 12 && state.dynamics.phase === 'running'; passo++) {
+    t += Math.max(cfg.voltaSegundos, cfg.janelaSegundos) * 1000 + 50;
+    settleDynamics(state, t);
+  }
+  const dyn = state.dynamics;
+  assert.equal(dyn.phase, 'done');
+  assert.equal(dyn.corrida.volta, 3);
+  assert.equal(dyn.winners.length, 3);
+  assert.deepEqual(dyn.winners.map(w => w.rank), [1, 2, 3]);
+  // O pódio tem que bater com quem está mais à frente na pista.
+  const ordem = ordemPorPosicao(dyn.seed, dyn.corrida.posicao);
+  assert.deepEqual(dyn.winners.map(w => w.name), ordem.slice(0, 3).map(i => dyn.players[i].name));
+});
+
+test('o comando do chat aceita texto depois do número, que a Twitch exige', () => {
+  const state = baseState(10);
+  const now = correr(state, 6);
+  const t = ateAJanela(state, now);
+  const dyn = state.dynamics;
+  const quem = dyn.players[0].id;
+  const alvo = dyn.players[2].numero;
+  assert.equal(bananaFromChat(state, quem, `!banana ${alvo}`, t), true);
+  assert.equal(bananaFromChat(state, quem, `!banana ${alvo} toma essa`, t), true);
+  assert.equal(bananaFromChat(state, quem, `banana #${alvo} vai`, t), true);
+  assert.equal(dyn.corrida.bananas[2], 3);
+  // Passou do teto: a mensagem é ignorada em silêncio, sem quebrar o chat.
+  assert.equal(bananaFromChat(state, quem, `!banana ${alvo} de novo`, t), false);
+  // Quem não está na corrida não joga.
+  assert.equal(bananaFromChat(state, 'estranho', `!banana ${alvo}`, t), false);
+  // Mensagem comum não vira banana.
+  assert.equal(bananaFromChat(state, quem, 'boa sorte pessoal', t), false);
+  assert.equal(bananaFromChat(state, quem, 'bananada', t), false);
+});
+
+test('o chat não joga banana com a janela fechada', () => {
+  const state = baseState(10);
+  const now = correr(state, 6);
+  assert.equal(bananaFromChat(state, state.dynamics.players[0].id, '!banana 2', now), false);
+});
+
+test('a visão mostra a janela e os alvos de quem está correndo', () => {
+  const state = baseState(10);
+  const now = correr(state, 6, { bananaMax: 3 });
+  const t = ateAJanela(state, now);
+  const dyn = state.dynamics;
+  const eu = { id: dyn.players[0].id, name: dyn.players[0].name };
+  const view = dynamicsSnapshot(state, eu, t);
+  assert.equal(view.corrida.fase, 'janela');
+  assert.equal(view.corrida.volta, 1);
+  assert.equal(view.minhaBanana.restantes, 3);
+  assert.equal(view.minhaBanana.alvos.length, 5, 'a própria pessoa não pode ser alvo');
+  assert.ok(!view.minhaBanana.alvos.some(a => a.numero === dyn.players[0].numero));
+  act(state, 'banana', { alvo: dyn.players[1].numero }, eu, t);
+  assert.equal(dynamicsSnapshot(state, eu, t).minhaBanana.restantes, 2);
+  // Quem está só assistindo não recebe botão de banana.
+  assert.equal(dynamicsSnapshot(state, { id: 'fora', name: 'Fora' }, t).minhaBanana, undefined);
 });

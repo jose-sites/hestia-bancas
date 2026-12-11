@@ -1,7 +1,7 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, cardFace, seatLayout, simulate } from './dynamics.js?v=sprites-1';
-import { ICONES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=sprites-1';
+import { CORES, GAMES, GAME_IDS, META, PISTAS, cardFace, seatLayout, simulate, simulateLeg } from './dynamics.js?v=banana-1';
+import { ICONES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=banana-1';
 
 const NAIPE = { '♠': 'espadas', '♥': 'copas', '♦': 'ouros', '♣': 'paus' };
 const iconeDe = (game) => ICONES[game] || 'ficha';
@@ -64,6 +64,28 @@ function getSim(dyn) {
   return simCache.get(chave);
 }
 
+// A volta atual, recalculada igual no navegador a partir do que o servidor manda.
+const legCache = new Map();
+function getLeg(dyn) {
+  const c = dyn.corrida;
+  if (!c) return null;
+  const chave = `${dyn.seed}:${c.volta}:${c.partidas.join(',')}:${(c.recebidas || []).join(',')}`;
+  if (!legCache.has(chave)) {
+    legCache.set(chave, simulateLeg(dyn.seed, c.volta, dyn.players.length,
+      c.partidas, c.recebidas || [], dyn.config));
+    if (legCache.size > 6) legCache.delete(legCache.keys().next().value);
+  }
+  return legCache.get(chave);
+}
+
+// Quanto da volta já passou. Na janela de banana todo mundo fica parado.
+function legProgress(dyn, offset) {
+  const c = dyn.corrida;
+  if (!c || c.fase !== 'correndo') return 1;
+  const span = Math.max(1, c.fim - c.inicio);
+  return Math.min(1, Math.max(0, (Date.now() + offset - c.inicio) / span));
+}
+
 // Quanto da simulação já passou, de 0 a 1, pelo relógio do servidor.
 function simProgress(dyn, offset) {
   if (!dyn.startedAt || !dyn.revealAt || dyn.revealAt <= dyn.startedAt) return 1;
@@ -123,7 +145,7 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
   for (let i = 0; i < count; i++) {
     const y = topo + i * altura;
     const centro = y + altura / 2;
-    const avanco = trackValue(sim.pista[i], progresso) / sim.meta;
+    const avanco = trackValue(sim.pista[i], progresso) / META;
     ctx.fillStyle = i % 2 ? '#1a1128' : '#1e1430';
     ctx.fillRect(pistaX, y, pistaW + 6, altura - 2);
     // Nome e número.
@@ -145,6 +167,15 @@ function drawRace(ctx, dyn, sim, progresso, tempo = 0) {
     roundRect(ctx, pistaX + 4, trilhaY - 2, Math.max(0, x - pistaX - 4), 5, 3);
     drawFigura(ctx, 'cavalo', dyn.players[i].cor || CORES[i % CORES.length], x, centro - 1,
       altura * 1.75, tempo + i * 90, progresso >= 1);
+    // Quantas bananas a pessoa está levando na janela aberta.
+    const levando = dyn.corrida?.naJanela?.[i] || 0;
+    if (levando > 0) {
+      drawArt(ctx, 'banana', '', x + 16, centro - altura * 0.42, 22);
+      ctx.fillStyle = '#ffd94a';
+      ctx.font = '800 12px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('x' + levando, x + 26, centro - altura * 0.42);
+    }
     // Colocação ao vivo.
     ctx.textAlign = 'left';
     ctx.fillStyle = lugar.get(i) <= dyn.config.podium ? '#ffd58b' : '#6f5c8a';
@@ -181,7 +212,7 @@ function drawClimb(ctx, dyn, sim, progresso, tempo = 0) {
   ctx.stroke();
   for (let i = 0; i < count; i++) {
     const x = colunaW * (i + 0.5);
-    const avanco = trackValue(sim.pista[i], progresso) / sim.meta;
+    const avanco = trackValue(sim.pista[i], progresso) / META;
     const y = base - avanco * (base - topo);
     // Cipó.
     ctx.strokeStyle = '#3a2a4e';
@@ -212,6 +243,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
   let offset = 0;
   let escolha = GAME_IDS[0];
   let stageVersion;
+  let legKey = '';
   let podiumVersion;
 
   function stopAnimation() {
@@ -227,37 +259,44 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       dyn.roundNo, dyn.tables?.map(t => [t.etapa, t.coup, t.turno, t.maos?.length,
         t.maos?.map(m => [m.cards.length, m.estado, m.resultado]), t.dealer?.length, t.ultimo?.vencedor,
         t.apostasFeitas, t.minhaAposta])]);
-    if (['corrida', 'escalada'].includes(dyn.game)) {
-      // Canvas: a animação roda sozinha, só recria quando a dinâmica muda.
-      if (chave !== stageVersion) {
-        stageVersion = chave;
+    if (PISTAS.includes(dyn.game)) {
+      const c = dyn.corrida;
+      if (!c) { palco.hidden = true; return; }
+      let tela = palco.querySelector('canvas');
+      if (!tela || palco.dataset.jogo !== dyn.game) {
         stopAnimation();
-        palco.replaceChildren(create('canvas'));
-        const ctx = palco.firstChild.getContext('2d');
-        const sim = getSim(dyn);
-        const desenha = () => {
-          const progresso = simProgress(dyn, offset);
-          const tempo = Date.now() - (dyn.startedAt - offset);
-          if (dyn.game === 'corrida') drawRace(ctx, dyn, sim, progresso, tempo);
-          else drawClimb(ctx, dyn, sim, progresso, tempo);
-          if (progresso < 1) frame = requestAnimationFrame(desenha);
-          else frame = 0;
-        };
-        desenha();
-      } else if (!frame && simProgress(dyn, offset) < 1) {
-        const ctx = palco.querySelector('canvas')?.getContext('2d');
-        if (ctx) {
-          const sim = getSim(dyn);
-          const desenha = () => {
-            const progresso = simProgress(dyn, offset);
-            const tempo = Date.now() - (dyn.startedAt - offset);
-            if (dyn.game === 'corrida') drawRace(ctx, dyn, sim, progresso, tempo);
-            else drawClimb(ctx, dyn, sim, progresso, tempo);
-            if (progresso < 1) frame = requestAnimationFrame(desenha);
+        tela = create('canvas');
+        palco.replaceChildren(tela);
+        palco.dataset.jogo = dyn.game;
+        legKey = '';
+      }
+      const ctx = tela.getContext('2d');
+      const sim = getLeg(dyn);
+      const pinta = () => {
+        const progresso = legProgress(dyn, offset);
+        const tempo = Date.now() - (c.inicio - offset);
+        if (dyn.game === 'corrida') drawRace(ctx, dyn, sim, progresso, tempo);
+        else drawClimb(ctx, dyn, sim, progresso, tempo);
+        return progresso;
+      };
+      const chaveVolta = `${dyn.seed}:${c.volta}:${c.fase}`;
+      if (chaveVolta !== legKey) {
+        legKey = chaveVolta;
+        stopAnimation();
+      }
+      if (c.fase === 'correndo') {
+        // Volta rodando: anima quadro a quadro até chegar no fim da volta.
+        if (!frame) {
+          const laco = () => {
+            if (pinta() < 1) frame = requestAnimationFrame(laco);
             else frame = 0;
           };
-          desenha();
+          laco();
         }
+      } else {
+        // Janela de banana: todo mundo parado, mas os selos de banana mudam.
+        stopAnimation();
+        pinta();
       }
       palco.hidden = false;
       return;
@@ -469,11 +508,55 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       return;
     }
     caixa.hidden = false;
+
+    // Janela de banana: quem está na pista escolhe em quem jogar.
+    const banana = dyn.minhaBanana;
+    if (banana) {
+      caixa.className = 'dyn-me';
+      const restante = Math.max(0, banana.fim - (Date.now() + offset));
+      const chave = JSON.stringify([banana.restantes, banana.alvos.map(a => a.numero), banana.fim]);
+      if (caixa.dataset.vez !== chave) {
+        caixa.dataset.vez = chave;
+        caixa.dataset.texto = '';
+        const topo = create('div', undefined, 'dyn-me-top');
+        const titulo = create('strong', banana.restantes === null
+          ? 'Jogue banana!'
+          : banana.restantes === 0 ? 'Suas bananas acabaram' : `Jogue banana — restam ${banana.restantes}`);
+        titulo.prepend(svgEl('banana', undefined, 22));
+        topo.append(titulo, create('span', '', 'dyn-me-clock'));
+        const barra = create('div', undefined, 'dyn-bar');
+        barra.append(create('i'));
+        const alvos = create('div', undefined, 'dyn-me-acoes dyn-alvos');
+        for (const alvo of banana.alvos) {
+          const botao = button(`${alvo.numero}. ${alvo.name}`, (evento) => {
+            perform({ type: 'dyn:banana', alvo: alvo.numero }, evento.currentTarget);
+          }, 'quiet');
+          botao.style.borderColor = alvo.cor || '';
+          if (banana.restantes === 0) botao.disabled = true;
+          alvos.append(botao);
+        }
+        caixa.replaceChildren(topo, barra, alvos);
+        caixa.append(create('p', 'Pelo chat também vale: escreva !banana e o número. A Twitch recusa '
+          + 'mensagem repetida, então mude alguma palavra a cada vez, tipo "!banana 7 toma".', 'note muted'));
+      }
+      const relogio = caixa.querySelector('.dyn-me-clock');
+      if (relogio) relogio.textContent = clock(restante);
+      const barraCheia = caixa.querySelector('.dyn-bar i');
+      if (barraCheia) {
+        barraCheia.style.width =
+          Math.max(0, Math.min(100, restante / ((dyn.config.janelaSegundos || 20) * 1000) * 100)) + '%';
+      }
+      return;
+    }
+
     caixa.className = vez ? 'dyn-me' : 'dyn-waiting';
     if (!vez) {
       const texto = ['blackjack', 'bacara'].includes(dyn.game)
         ? `Você está no lugar ${dyn.me.numero} com ${moeda(dyn.me.banca)} fichas. Aguarde sua vez.`
-        : `Você está no número ${dyn.me.numero}. Boa sorte!`;
+        : PISTAS.includes(dyn.game) && dyn.corrida
+          ? `Você é o número ${dyn.me.numero}. Volta ${dyn.corrida.volta} de ${dyn.corrida.voltas} — `
+            + 'a janela de banana abre no fim da volta.'
+          : `Você está no número ${dyn.me.numero}. Boa sorte!`;
       if (caixa.dataset.texto !== texto) {
         caixa.dataset.texto = texto;
         caixa.replaceChildren(create('span', texto));
@@ -559,6 +642,11 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
         escolhas.append(alvo);
       }
       partes.push(escolhas, create('p', GAMES[escolha].resumo, 'note muted'));
+      if (PISTAS.includes(escolha)) {
+        partes.push(create('p', 'Entre as voltas abre uma janela em que quem está correndo joga banana '
+          + 'nos outros, pelo botão no celular ou com "!banana 7" no chat. Zero bananas por janela '
+          + 'significa sem limite.', 'note muted'));
+      }
       const form = create('form', undefined, 'controls');
       const campo = (rotulo, nome, atributos) => {
         const label = create('label', rotulo);
@@ -569,6 +657,12 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       };
       campo('Quantas pessoas', 'lanes', { type: 'number', min: 2, max: 30, value: GAMES[escolha].defaultSeats });
       campo('Pódio', 'podium', { type: 'number', min: 1, max: 10, value: 3 });
+      if (PISTAS.includes(escolha)) {
+        campo('Voltas', 'voltas', { type: 'number', min: 1, max: 10, value: 3 });
+        campo('Segundos por volta', 'voltaSegundos', { type: 'number', min: 3, max: 60, value: 8 });
+        campo('Janela de banana (s)', 'janelaSegundos', { type: 'number', min: 5, max: 120, value: 20 });
+        campo('Bananas por janela', 'bananaMax', { type: 'number', min: 0, max: 50, value: 3 });
+      }
       if (['blackjack', 'bacara'].includes(escolha)) {
         campo('Mãos', 'rounds', { type: 'number', min: 1, max: 20, value: 3 });
         campo('Banca inicial', 'banca', { type: 'number', min: 100, max: 100000, value: 1000 });
@@ -757,6 +851,9 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       `${dyn.players.length} ${dyn.players.length === 1 ? 'pessoa' : 'pessoas'}`,
       `pódio de ${dyn.config.podium}`,
       ...(['blackjack', 'bacara'].includes(dyn.game) && dyn.phase !== 'lobby' ? [`mão ${dyn.roundNo}/${dyn.config.rounds}`] : []),
+      ...(dyn.corrida ? [dyn.corrida.fase === 'janela'
+        ? `janela de banana · volta ${dyn.corrida.volta}`
+        : `volta ${dyn.corrida.volta}/${dyn.corrida.voltas}`] : []),
     ];
     if (selos.dataset.chave !== rotulos.join('|')) {
       selos.dataset.chave = rotulos.join('|');
