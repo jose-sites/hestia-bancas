@@ -170,3 +170,36 @@ test('as chaves de IA entram pelo painel e não saem', async () => {
   assert.equal(view.ia.chaves[2].provedorNome, 'Google Gemini');
   assert.equal(storage.leEstado().iaChaves[0], 'chave-secreta-1111');
 });
+
+test('o diagnóstico diz o que falta sem entregar segredo nenhum', async () => {
+  const vazio = novaSala({ prizes: [], history: [] });
+  const antes = await (await vazio.chamar('/discord-saude')).json();
+  assert.equal(antes.temToken, false);
+  assert.equal(antes.ultimaInteracao, 0);
+
+  const cheio = novaSala({
+    prizes: [], history: [],
+    discord: {
+      appId: '123', publicKey: 'ab'.repeat(32), token: 'TOKEN-SECRETO',
+      guildId: '456', comandosEm: 111, ultimaInteracao: 222, contaInteracoes: 7,
+    },
+  });
+  const texto = await (await cheio.chamar('/discord-saude')).text();
+  assert.equal(texto.includes('TOKEN-SECRETO'), false);
+  assert.equal(texto.includes('ab'.repeat(32)), false);
+  const saude = JSON.parse(texto);
+  assert.equal(saude.temToken, true);
+  assert.equal(saude.temChavePublica, true);
+  assert.equal(saude.interacoes, 7);
+});
+
+test('a marca separa "o Discord nunca chegou" de "chegou e foi recusado"', async () => {
+  const { chamar, storage } = novaSala({ prizes: [], history: [] });
+  await chamar('/discord-marcar', { ruim: true });
+  assert.ok(storage.leEstado().discord.assinaturaRuimEm > 0);
+  assert.equal(storage.leEstado().discord.ultimaInteracao, undefined);
+
+  await chamar('/discord-marcar', { ruim: false });
+  assert.ok(storage.leEstado().discord.ultimaInteracao > 0);
+  assert.equal(storage.leEstado().discord.contaInteracoes, 1);
+});

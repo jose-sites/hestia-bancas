@@ -357,9 +357,15 @@ async function discord(request, env) {
     request.headers.get('x-signature-timestamp'),
     publica,
   );
-  if (!confere) return new Response('assinatura inválida', { status: 401 });
+  if (!confere) {
+    // Marca para o diagnóstico: "o Discord chegou aqui mas a chave não bate"
+    // é um problema bem diferente de "o Discord nunca chegou".
+    await roomRequest(env, 'discord-marcar', { ruim: true }).catch(() => {});
+    return new Response('assinatura inválida', { status: 401 });
+  }
   let interacao;
   try { interacao = JSON.parse(cru); } catch { return new Response('corpo inválido', { status: 400 }); }
+  await roomRequest(env, 'discord-marcar', { ruim: false }).catch(() => {});
   return roomRequest(env, 'discord-interacao', { interacao });
 }
 
@@ -383,6 +389,12 @@ async function redeem(request, env) {
 
 async function handle(request, env, url) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+  if (request.method === 'GET' && url.pathname === '/discord/saude') {
+    // Diagnóstico sem segredo: diz o que está preenchido e se o Discord já
+    // conseguiu chegar até aqui. Sem isto, um bot que não responde não dá
+    // nenhuma pista de onde está o problema.
+    return roomRequest(env, 'discord-saude', {});
+  }
   if (request.method === 'POST' && url.pathname === '/discord') return discord(request, env);
   if (request.method === 'POST' && url.pathname === '/eventsub') return eventsub(request, env);
   if (request.method === 'GET' && url.pathname === '/login') return login(url, env);
@@ -475,6 +487,30 @@ export class Giro {
     // por definição: serve só para verificar, nunca para assinar.
     if (path === '/discord-chave') {
       return json({ publicKey: state.discord?.publicKey || '' });
+    }
+    if (path === '/discord-saude') {
+      const d = state.discord || {};
+      return json({
+        temAppId: Boolean(d.appId),
+        temChavePublica: Boolean(d.publicKey),
+        temToken: Boolean(d.token),
+        temServidor: Boolean(d.guildId),
+        canalAvisos: Boolean(d.canalAvisos),
+        comandosRegistradosEm: d.comandosEm || 0,
+        ultimaInteracao: d.ultimaInteracao || 0,
+        ultimaAssinaturaRuim: d.assinaturaRuimEm || 0,
+        interacoes: d.contaInteracoes || 0,
+      });
+    }
+    if (path === '/discord-marcar') {
+      state.discord ||= {};
+      if (corpo.ruim) state.discord.assinaturaRuimEm = now;
+      else {
+        state.discord.ultimaInteracao = now;
+        state.discord.contaInteracoes = (state.discord.contaInteracoes || 0) + 1;
+      }
+      sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
+      return json({ ok: true });
     }
     if (path === '/discord-interacao') {
       settleDynamics(state, now);
