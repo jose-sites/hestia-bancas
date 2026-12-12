@@ -1,7 +1,7 @@
 import { API_URL } from './config.js';
-import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=bot-2';
-import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=bot-2';
-import { mountDynamics } from './dynamics-ui.js?v=bot-2';
+import { COLORS, DEMO_USER, SPIN_MS, ajustaRelogio, command, demoState, emptyState, snapshot, spinAngle, spinProgress, wheelTarget } from './engine.js?v=aviso-1';
+import { dynamicsCommand, dynamicsSnapshot, settleDynamics } from './dynamics.js?v=aviso-1';
+import { mountDynamics } from './dynamics-ui.js?v=aviso-1';
 
 const $ = (id) => document.getElementById(id);
 const api = API_URL.trim().replace(/\/+$/, '');
@@ -192,9 +192,16 @@ async function perform(action, trigger) {
     if (action.type === 'claim') toast('Presença confirmada. Aguarde a roleta dos prêmios!');
     if (action.type === 'saveContact') toast('E-mail recebido. A Hestia já pode preparar sua entrega.');
     if (action.type === 'setDeliveryContact') toast('Dados da entrega atualizados.');
+    if (action.type === 'bot:comandos') toast('Comandos registrados no Discord. Fecha e abre o Discord para eles aparecerem.');
+    if (action.type === 'bot:config') toast('Dados do bot salvos.');
+    if (action.type === 'ia:chaves') toast('Chaves da IA salvas.');
+    if (action.type === 'ia:config') toast('Provedor da IA salvo.');
   } catch (error) {
+    // A linha de erro fica no topo do painel, e o painel é comprido: no
+    // celular, quem está lá embaixo não vê nada acontecer. O aviso flutuante
+    // aparece onde a pessoa estiver olhando, então vai sempre, junto.
     if (!$('private-panel').hidden) $('panel-error').textContent = error.message;
-    else toast(error.message);
+    toast(error.message);
   } finally {
     mutating = false;
     if (trigger) trigger.disabled = false;

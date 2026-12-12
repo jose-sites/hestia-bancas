@@ -1,8 +1,8 @@
 // Interface da sala de dinâmicas. Arquivo novo: não altera app.js nem engine.js.
 // Recebe o estado já pronto do servidor e só desenha.
-import { CORES, GAMES, GAME_IDS, META, PISTAS, armaDe, simulateLeg } from './dynamics.js?v=bot-2';
-import { ajustaRelogio } from './engine.js?v=bot-2';
-import { ICONES, SPRITES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=bot-2';
+import { CORES, GAMES, GAME_IDS, META, PISTAS, armaDe, simulateLeg } from './dynamics.js?v=aviso-1';
+import { ajustaRelogio } from './engine.js?v=aviso-1';
+import { ICONES, SPRITES, drawArt, drawFigura, loadSprites, preloadArt, svgEl } from './dynamics-art.js?v=aviso-1';
 
 const iconeDe = (game) => ICONES[game] || 'ficha';
 
