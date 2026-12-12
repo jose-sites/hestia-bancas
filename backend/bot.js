@@ -17,6 +17,8 @@ import {
   lerComando, mandarDM, mandarNoCanal, respostaJson,
 } from './discord.js';
 import { fatosDaCorrida, narracaoSemIA } from './narracao.js';
+import { CARGO_PADRAO } from './premiado.js';
+import { desvincular, gerarCodigo, twitchDe } from './vinculo.js';
 import {
   TIPOS, abrirTicket, atualizarMensagem, cartaoDoTicket, decidirTicket,
   formulario, lerBotao, lerFormulario, recado, recadoParaPessoa, ticketsVazio,
@@ -49,6 +51,8 @@ export function listaDeComandos() {
     },
     { name: 'meustickets', description: 'Os tickets que você abriu e como estão', type: 1 },
     { name: 'narrar', description: 'Como foi a última corrida, contado em duas frases', type: 1 },
+    { name: 'vincular', description: 'Liga sua conta do Discord com a da Twitch', type: 1 },
+    { name: 'desvincular', description: 'Desfaz o vínculo com a sua conta da Twitch', type: 1 },
     { name: 'live', description: 'A live está no ar? Link da Twitch', type: 1 },
     { name: 'sorteador', description: 'Como o sorteio é feito, por dentro', type: 1 },
     { name: 'top', description: 'Quem mais ganhou prêmio na live', type: 1 },
@@ -115,6 +119,12 @@ export function listaDeComandos() {
       options: [{ name: 'onde', description: 'Canal', type: OPCAO.CANAL, required: false }],
     },
     { name: 'obs', description: 'Link da tela do OBS', type: 1 },
+    {
+      name: 'cargopremio', description: 'Nome do cargo dado quando o prêmio é entregue', type: 1,
+      options: [{
+        name: 'nome', description: 'Ex.: Premiado', type: OPCAO.TEXTO, required: true,
+      }],
+    },
     {
       name: 'narracao', description: 'Liga ou desliga a IA na narração das corridas', type: 1,
       options: [{
@@ -195,7 +205,7 @@ const feito = (titulo, texto) => cartao({ titulo: '✅ ' + titulo, texto, cor: C
 
 const SO_DA_LIVE = new Set([
   'cargo', 'abrir', 'fechar', 'cancelar', 'pendentes', 'agendar', 'anunciar',
-  'canal', 'obs', 'tickets', 'narracao',
+  'canal', 'obs', 'tickets', 'narracao', 'cargopremio',
 ]);
 
 // Quem manda na live: tem que estar dentro do servidor configurado e ser
@@ -348,19 +358,34 @@ function cartaoPistas(state) {
   });
 }
 
+// Campo de embed morre em 1024 caracteres, e a lista de comandos só cresce.
+// Em vez de cortar o texto, quebra em quantos campos precisar: o segundo em
+// diante vem sem título, para a lista parecer uma só na tela.
+function emPedacos(nome, linhas, limite = 1000) {
+  const campos = [];
+  let atual = [];
+  let tamanho = 0;
+  for (const linha of linhas) {
+    if (tamanho + linha.length + 1 > limite && atual.length) {
+      campos.push(atual.join('\n'));
+      atual = []; tamanho = 0;
+    }
+    atual.push(linha);
+    tamanho += linha.length + 1;
+  }
+  if (atual.length) campos.push(atual.join('\n'));
+  return campos.map((value, i) => ({ name: i === 0 ? nome : '\u200b', value }));
+}
+
 function cartaoAjuda(state, interacao) {
   const lista = listaDeComandos();
-  const campos = [{
-    name: 'Para todo mundo',
-    value: lista.filter(c => !SO_DA_LIVE.has(c.name))
-      .map(c => `**/${c.name}** — ${c.description}`).join('\n'),
-  }];
+  const linha = (c) => `**/${c.name}** — ${c.description}`;
+  const campos = [
+    ...emPedacos('Para todo mundo', lista.filter(c => !SO_DA_LIVE.has(c.name)).map(linha)),
+  ];
   if (mandaNaLive(state, interacao)) {
-    campos.push({
-      name: 'Só para a administração',
-      value: lista.filter(c => SO_DA_LIVE.has(c.name))
-        .map(c => `**/${c.name}** — ${c.description}`).join('\n'),
-    });
+    campos.push(...emPedacos('Só para a administração',
+      lista.filter(c => SO_DA_LIVE.has(c.name)).map(linha)));
   }
   return cartao({ titulo: '📖 O que eu sei fazer', campos, state });
 }
@@ -521,6 +546,35 @@ async function comandoDeCargo(state, interacao, opcoes) {
     return feito('Cargo entregue', `<@${pessoa}> agora tem **${nome}**.`);
   }
   return aviso('Não conheço esse subcomando.');
+}
+
+// ----------------------------------------------------------------- vínculo
+
+// O código vai só para quem pediu: SO_PARA_VOCE. Código no canal aberto
+// qualquer um copia e vincula a conta dele no lugar da pessoa.
+function cartaoVincular(state, usuario) {
+  if (!usuario?.id) return aviso('Não consegui ver quem é você.');
+  const jaTem = twitchDe(state, usuario.id);
+  if (jaTem) {
+    return cartao({
+      titulo: '🔗 Já está vinculada', state, cor: COR.verde,
+      texto: `Esse Discord já está ligado à sua conta da Twitch.\n`
+        + 'Para trocar, manda **/desvincular** primeiro.',
+    });
+  }
+  const { codigo, erro } = gerarCodigo(state,
+    { discordId: usuario.id, nome: usuario.global_name || usuario.username });
+  if (erro) return aviso(erro);
+  return cartao({
+    titulo: '🔗 Vincular com a Twitch', state, cor: COR.roxo,
+    texto: `Seu código é:\n\n# ${codigo}\n\n`
+      + `Abre [o site](${linkDoSite(state)}) logado com a Twitch e digita ele em **Vincular Discord**.`,
+    campos: [
+      { name: 'Vale por', value: '10 minutos', inline: true },
+      { name: 'Serve', value: 'uma vez só', inline: true },
+    ],
+    rodape: 'não mostra esse código para ninguém',
+  });
 }
 
 // ---------------------------------------------------------------- narração
@@ -684,6 +738,20 @@ export async function responderInteracao(state, interacao, opcoes = {}) {
     }
     case 'meustickets': return cartaoMeusTickets(state, usuario);
     case 'narrar': return cartaoNarracao(state);
+    case 'vincular': return cartaoVincular(state, usuario);
+    case 'desvincular': {
+      if (!usuario?.id) return aviso('Não consegui ver quem é você.');
+      const { erro } = desvincular(state, { discordId: usuario.id });
+      if (erro) return aviso(erro);
+      return feito('Vínculo desfeito', 'Sua conta da Twitch e esse Discord já não estão ligados.');
+    }
+    case 'cargopremio': {
+      state.vinculos ||= { porTwitch: {}, porDiscord: {}, pendentes: {}, cargoGanhador: '' };
+      state.vinculos.cargoGanhador = String(args.nome || '').trim().slice(0, 90) || CARGO_PADRAO;
+      return feito('Cargo do prêmio',
+        `Quem receber prêmio entregue ganha o cargo **${state.vinculos.cargoGanhador}**.\n`
+        + 'Só vale para quem tiver o Discord vinculado com /vincular.');
+    }
     case 'narracao': {
       state.narracao ||= {};
       state.narracao.comIA = args.ia === 'sim';

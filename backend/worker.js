@@ -6,6 +6,8 @@ import { assinaturaConfere, registrarComandos } from './discord.js';
 import { listaDeComandos, responderInteracao } from './bot.js';
 import { avisosPendentes } from './avisos.js';
 import { narrar } from './narracao.js';
+import { premiarNoDiscord } from './premiado.js';
+import { confirmarCodigo, desvincular, discordDe, limparPendentes } from './vinculo.js';
 import { mandarNoCanal } from './discord.js';
 
 const encoder = new TextEncoder();
@@ -287,6 +289,24 @@ async function soltarAvisos(state) {
 
 // Ações ia:* do painel. Só a apresentadora mexe nisto, e a chave em si nunca
 // sai deste Worker: o painel manda a chave nova e recebe de volta só a máscara.
+function comandoVinculo(state, action, actor, now) {
+  if (!actor?.id) throw new Error('Entre com a Twitch para continuar.');
+  if (action.type === 'vinculo:confirmar') {
+    const { erro, vinculo } = confirmarCodigo(state, action.codigo, actor, now);
+    if (erro) throw new Error(erro);
+    return vinculo;
+  }
+  if (action.type === 'vinculo:remover') {
+    // A pessoa só desfaz o próprio vínculo. A Hestia pode desfazer de outra
+    // conta, que é o caminho de quando alguém perde o acesso ao Discord.
+    const alvo = actor.admin && action.twitchId ? String(action.twitchId) : actor.id;
+    const { erro } = desvincular(state, { twitchId: alvo });
+    if (erro) throw new Error(erro);
+    return true;
+  }
+  throw new Error('Ação de vínculo desconhecida.');
+}
+
 function comandoIA(state, action, actor) {
   if (!actor?.admin) throw new Error('Esta ação é exclusiva do apresentador.');
   if (action.type === 'ia:chaves') {
@@ -568,14 +588,23 @@ export class Giro {
     // que não pode nem passar perto do motor compartilhado com o navegador.
     const daIA = action && typeof action.type === 'string' && action.type.startsWith('ia:');
     const doBot = action && typeof action.type === 'string' && action.type.startsWith('bot:');
+    const doVinculo = action && typeof action.type === 'string' && action.type.startsWith('vinculo:');
     if (action) {
       try {
         if (doBot) await comandoBot(state, action, actor);
+        else if (doVinculo) comandoVinculo(state, action, actor, now);
         else if (daIA) comandoIA(state, action, actor);
         else if (dinamica) dynamicsCommand(state, action, actor, now);
         else command(state, action, actor, now);
       } catch (error) { return json({ error: error.message }, 409); }
       if (action.type === 'removeReferral') sql.exec('DELETE FROM referrals WHERE viewer_id = ?', action.viewerId);
+      if (action.type === 'deliver') {
+        const entrada = state.history.find(h => h.id === action.id);
+        if (entrada?.delivered) {
+          try { await premiarNoDiscord(state, entrada); }
+          catch { /* a entrega já valeu; o cargo é extra */ }
+        }
+      }
       await soltarAvisos(state);
       sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
     } else {
@@ -584,7 +613,12 @@ export class Giro {
       // muda sozinho, como o fim de uma corrida.
       const andou = settleDynamics(state, now);
       const avisou = await soltarAvisos(state);
-      if (andou || avisou) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
+      // Código de vínculo vencido sai aqui: senão ficaria valendo até alguém
+      // tocar em /vincular, e a lista só cresceria.
+      const antesDePendentes = Object.keys(state.vinculos?.pendentes || {}).length;
+      limparPendentes(state, now);
+      const limpou = antesDePendentes !== Object.keys(state.vinculos?.pendentes || {}).length;
+      if (andou || avisou || limpou) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
     }
     const view = snapshot(state, actor, now);
     view.dynamics = dynamicsSnapshot(state, actor, now, chaveObs || '');
@@ -593,6 +627,10 @@ export class Giro {
       view.myReferralCount = sql.exec('SELECT COUNT(*) AS total FROM referrals WHERE referrer_id = ?', actor.id).toArray()[0]?.total || 0;
       const source = sql.exec('SELECT referrer_name, referrer_login FROM referrals WHERE viewer_id = ?', actor.id).toArray()[0];
       view.myReferrer = source ? { name: source.referrer_name, login: source.referrer_login } : null;
+      const meuDiscord = discordDe(state, actor.id);
+      view.meuVinculo = meuDiscord
+        ? { ligado: true, nome: state.vinculos?.porTwitch?.[actor.id]?.discordNome || '' }
+        : { ligado: false };
     }
     if (actor?.admin) {
       // Só a apresentadora vê o estado das chaves, e mesmo ela vê apenas os

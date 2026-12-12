@@ -169,7 +169,8 @@ async function perform(action, trigger) {
     if (demo) {
       const state = loadDemo();
       // A IA vive só no Worker, então no teste não há o que salvar.
-      if (action.type.startsWith('ia:') || action.type.startsWith('bot:')) {
+      if (action.type.startsWith('ia:') || action.type.startsWith('bot:')
+        || action.type.startsWith('vinculo:')) {
         toast('No perfil de teste nada disso é salvo.');
         mutating = false;
         if (trigger) trigger.disabled = false;
@@ -196,6 +197,8 @@ async function perform(action, trigger) {
     if (action.type === 'bot:config') toast('Dados do bot salvos.');
     if (action.type === 'ia:chaves') toast('Chaves da IA salvas.');
     if (action.type === 'ia:config') toast('Provedor da IA salvo.');
+    if (action.type === 'vinculo:confirmar') toast('Discord vinculado! Agora o cargo do prêmio chega sozinho.');
+    if (action.type === 'vinculo:remover') toast('Vínculo desfeito.');
   } catch (error) {
     // A linha de erro fica no topo do painel, e o painel é comprido: no
     // celular, quem está lá embaixo não vê nada acontecer. O aviso flutuante
@@ -544,6 +547,45 @@ function renderPublic() {
     row.append(person);
     return row;
   }) : [create('div', historyQuery ? 'Nenhum vencedor corresponde à busca.' : 'A Hestia ainda não publicou vencedores no histórico.', 'empty muted')]));
+}
+
+let vinculoVersion;
+function renderVinculo() {
+  const v = data?.meuVinculo;
+  const chave = JSON.stringify(v || null);
+  if (chave === vinculoVersion) return;
+  vinculoVersion = chave;
+  const caixa = $('vinculo-caixa');
+  if (!v) { caixa.replaceChildren(); return; }
+
+  if (v.ligado) {
+    const linha = create('div', undefined, 'vinculo-ligado');
+    const texto = create('span');
+    texto.append(document.createTextNode('Ligado'), create('strong',
+      v.nome ? ' ao Discord de ' + v.nome : ' ao seu Discord'));
+    linha.append(texto, button('Desvincular',
+      (e) => perform({ type: 'vinculo:remover' }, e.currentTarget), 'ghost'));
+    caixa.replaceChildren(linha);
+    return;
+  }
+
+  const campo = create('input');
+  campo.type = 'text';
+  campo.maxLength = 8;
+  campo.placeholder = 'ABC123';
+  campo.autocomplete = 'off';
+  campo.spellcheck = false;
+  // Teclado do celular em maiúscula, que é como o código é mostrado.
+  campo.setAttribute('autocapitalize', 'characters');
+  campo.setAttribute('aria-label', 'Código do Discord');
+  const enviar = () => {
+    const codigo = campo.value.trim();
+    if (codigo.length < 4) { toast('Digita o código que o bot te deu no Discord.'); return; }
+    perform({ type: 'vinculo:confirmar', codigo });
+    campo.value = '';
+  };
+  campo.addEventListener('keydown', (e) => { if (e.key === 'Enter') enviar(); });
+  caixa.replaceChildren(campo, button('Vincular', enviar, 'primary'));
 }
 
 let deliveryContactVersion;
@@ -1031,6 +1073,10 @@ function renderRoute() {
   $('inicio').hidden = page !== 'inicio';
   document.querySelector('.flow-strip').hidden = page !== 'inicio';
   $('my-deliveries').hidden = obs || !['inicio', 'premios'].includes(page) || !data?.myDeliveries?.length;
+  // Só aparece para quem entrou e só onde o bot existe: sem bot configurado
+  // não há código nenhum para digitar.
+  $('vinculo').hidden = obs || !['inicio', 'premios'].includes(page) || !data?.meuVinculo;
+  renderVinculo();
   $('my-referrals').hidden = obs || page !== 'inicio' || !data?.viewer;
   $('premios').hidden = page !== 'premios';
   $('historico').hidden = page !== 'historico';
