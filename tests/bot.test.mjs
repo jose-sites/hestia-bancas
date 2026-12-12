@@ -127,7 +127,10 @@ test('/pistas lista as quatro com a arma de cada uma', async () => {
   for (const nome of ['Corrida de Cavalos', 'Corrida Espacial', 'Escalada do Macaco', 'Fuga da Lava']) {
     assert.ok(texto.includes(nome), 'falta ' + nome);
   }
-  assert.ok(texto.includes('joga lama') && texto.includes('joga pedra'));
+  // A arma de cada pista aparece no campo dela.
+  for (const arma of ['lama', 'meteoro', 'banana', 'pedra']) {
+    assert.ok(texto.includes(arma), 'falta a arma ' + arma);
+  }
 });
 
 test('/ajuda esconde os comandos da live de quem não manda nela', async () => {
