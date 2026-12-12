@@ -203,3 +203,63 @@ test('a marca separa "o Discord nunca chegou" de "chegou e foi recusado"', async
   assert.ok(storage.leEstado().discord.ultimaInteracao > 0);
   assert.equal(storage.leEstado().discord.contaInteracoes, 1);
 });
+
+// ------------------------------------------- vínculo e cargo pela sala
+
+test('vincular pela ação do site liga as duas pontas e fica gravado', async () => {
+  const { chamar, storage } = novaSala({
+    round: null, prizes: [], history: [],
+    vinculos: { porTwitch: {}, porDiscord: {}, pendentes: {
+      ABC234: { discordId: 'd-77', nome: 'Zeca#1', em: Date.now() },
+    }, cargoGanhador: '' },
+  });
+  const zeca = { id: '999', login: 'zeca', name: 'Zeca', sessionId: 's9', expires: Date.now() + 3600000 };
+  const r = await chamar('/action', { action: { type: 'vinculo:confirmar', codigo: 'abc234' }, actor: zeca });
+  assert.equal(r.status, 200);
+  const estado = storage.leEstado();
+  assert.equal(estado.vinculos.porTwitch['999'].discordId, 'd-77');
+  assert.equal(estado.vinculos.pendentes.ABC234, undefined, 'o código foi queimado');
+});
+
+test('código errado volta erro e não grava vínculo', async () => {
+  const { chamar, storage } = novaSala({ round: null, prizes: [], history: [] });
+  const zeca = { id: '999', login: 'zeca', name: 'Zeca', sessionId: 's9', expires: Date.now() + 3600000 };
+  const r = await chamar('/action', { action: { type: 'vinculo:confirmar', codigo: 'XXXXXX' }, actor: zeca });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).error, /inválido ou vencido/);
+  assert.equal(storage.leEstado()?.vinculos?.porTwitch?.['999'], undefined);
+});
+
+test('ninguém desvincula a conta de outra pessoa', async () => {
+  const vinculo = { twitchId: '999', login: 'zeca', nome: 'Zeca', discordId: 'd-77', discordNome: 'Zeca#1', em: Date.now() };
+  const inicial = () => ({
+    round: null, prizes: [], history: [],
+    vinculos: { porTwitch: { 999: vinculo }, porDiscord: { 'd-77': vinculo }, pendentes: {}, cargoGanhador: '' },
+  });
+  // A Bruna mandando remover o vínculo do Zeca: cai no dela, que não existe.
+  const { chamar, storage } = novaSala(inicial());
+  const bruna = { id: '888', login: 'bruna', name: 'Bruna', sessionId: 's8', expires: Date.now() + 3600000 };
+  const r = await chamar('/action', { action: { type: 'vinculo:remover', twitchId: '999' }, actor: bruna });
+  assert.equal(r.status, 409);
+  assert.ok(storage.leEstado().vinculos.porTwitch['999'], 'o vínculo do Zeca continua de pé');
+
+  // A Hestia pode, que é o caminho de quando alguém perde o Discord.
+  const dela = novaSala(inicial());
+  const r2 = await dela.chamar('/action', { action: { type: 'vinculo:remover', twitchId: '999' }, actor: ADMIN });
+  assert.equal(r2.status, 200);
+  assert.equal(dela.storage.leEstado().vinculos.porTwitch['999'], undefined);
+});
+
+test('o painel diz se a pessoa está vinculada, sem contar o id do Discord', async () => {
+  const vinculo = { twitchId: '999', login: 'zeca', nome: 'Zeca', discordId: 'd-77', discordNome: 'Zeca#1', em: Date.now() };
+  const { chamar } = novaSala({
+    round: null, prizes: [], history: [],
+    vinculos: { porTwitch: { 999: vinculo }, porDiscord: { 'd-77': vinculo }, pendentes: {}, cargoGanhador: '' },
+  });
+  const zeca = { id: '999', login: 'zeca', name: 'Zeca', sessionId: 's9', expires: Date.now() + 3600000 };
+  const view = await (await chamar('/state', { actor: zeca })).json();
+  assert.equal(view.meuVinculo.ligado, true);
+  assert.equal(view.meuVinculo.nome, 'Zeca#1');
+  // O id do Discord não precisa sair do Worker para a tela funcionar.
+  assert.equal(JSON.stringify(view).includes('d-77'), false);
+});

@@ -123,7 +123,7 @@ test('todo cartão sai com a marca, cor, rodapé e hora', async () => {
   const sala = salaCheia();
   // aviso() e feito() saem sem a linha da marca de propósito: são respostas
   // curtas de confirmação, e a assinatura ocuparia mais espaço que o recado.
-  const semMarca = ['abrir', 'fechar', 'cancelar', 'canal', 'sair', 'agendar', 'tickets', 'narracao'];
+  const semMarca = ['abrir', 'fechar', 'cancelar', 'canal', 'sair', 'agendar', 'tickets', 'narracao', 'cargopremio', 'desvincular'];
   for (const c of listaDeComandos()) {
     if (c.name === 'cargo') continue;
     const e = await embedDe(sala, c.name);
@@ -155,4 +155,18 @@ test('nenhum embed mostra endereço cru onde cabia um link', async () => {
     const cru = texto.match(/(?<!\]\()https?:\/\/\S+/g) || [];
     assert.deepEqual(cru, [], `/${nome} tem endereço cru: ${cru.join(', ')}`);
   }
+});
+
+test('a ajuda continua inteira quando a lista de comandos cresce', async () => {
+  const sala = salaCheia();
+  const corpo = await (await responderInteracao(sala,
+    interacao('ajuda', [], { id: 'u0', username: 'hestia' }, '8'))).json();
+  const e = corpo.data.embeds[0];
+  // Nenhum pedaço estoura, e nenhum comando desapareceu no caminho.
+  for (const f of e.fields) assert.ok(String(f.value).length <= LIMITE.valorDoCampo, f.name);
+  const texto = e.fields.map(f => f.value).join('\n');
+  for (const c of listaDeComandos()) {
+    assert.ok(texto.includes('/' + c.name), `/${c.name} caiu fora da ajuda`);
+  }
+  assert.ok(e.fields.length <= LIMITE.campos);
 });

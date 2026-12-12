@@ -202,7 +202,7 @@ body {
 /* Prêmios e Histórico são abas inteiras e por isso ocupam uma tela. Os blocos
    que ficam empilhados na página inicial não são abas: com a altura mínima da
    regra acima, cada um deles abria mil pixels de vazio embaixo de si. */
-#sala-destaque, #my-referrals, #my-deliveries { min-height:0; padding:clamp(1.4rem,3vw,2.4rem) 0; }
+#sala-destaque, #my-referrals, #my-deliveries, #vinculo { min-height:0; padding:clamp(1.4rem,3vw,2.4rem) 0; }
 .section-head { padding:1.35rem 1.55rem; border:1px solid #714c96; border-radius:16px; background:linear-gradient(110deg,#3e1b61,#211532 76%); box-shadow:0 14px 46px #12091f66; }
 .section-head .eyebrow { color:#a7f5e6; }
 .section-head h2 { font-size:clamp(2.6rem,5vw,4.3rem); color:#faf1ff; }
@@ -303,3 +303,16 @@ body.obs .participant-details { display:none; }
   color:var(--ink); background:#241733; font-size:.9rem; }
 .ia-chaves .manage-row { font-variant-numeric:tabular-nums; }
 .warn { color:#ffb08a; }
+
+
+/* Vincular Discord. Campo grande e teclado em maiúscula, porque o código é
+   ditado na live e digitado no celular. */
+.vinculo-caixa { display:flex; flex-wrap:wrap; gap:.7rem; align-items:center; }
+.vinculo-caixa input {
+  flex:1 1 11ch; min-width:9ch; max-width:16ch;
+  font-size:clamp(1.3rem,5vw,1.7rem); font-weight:700; letter-spacing:.22em;
+  text-align:center; text-transform:uppercase; padding:.7rem .5rem;
+}
+.vinculo-caixa button { flex:0 0 auto; }
+.vinculo-ligado { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; }
+.vinculo-ligado strong { color:var(--verde,#88efdb); }

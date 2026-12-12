@@ -134,12 +134,21 @@ test('/pistas lista as quatro com a arma de cada uma', async () => {
 });
 
 test('/ajuda esconde os comandos da live de quem não manda nela', async () => {
+  // Conta de campo não é o contrato: a lista é quebrada em quantos campos
+  // precisar para não estourar o limite do Discord. O que vale é quem vê o quê.
   const qualquer = await cartaoDe(await responderInteracao(sala(), comum('ajuda')));
-  assert.equal(qualquer.embed.fields.length, 1);
-  assert.equal(tudo(qualquer.embed).includes('/abrir'), false);
+  const paraQualquer = tudo(qualquer.embed);
+  assert.equal(paraQualquer.includes('Só para a administração'), false);
+  for (const nome of ['abrir', 'fechar', 'cancelar', 'tickets', 'cargopremio']) {
+    assert.equal(paraQualquer.includes('/' + nome), false, `/${nome} apareceu para qualquer um`);
+  }
+  assert.ok(paraQualquer.includes('/entrar'), 'os comandos abertos têm que aparecer');
+
   const dono = await cartaoDe(await responderInteracao(sala(), daLive('ajuda')));
-  assert.equal(dono.embed.fields.length, 2);
-  assert.ok(tudo(dono.embed).includes('/abrir'));
+  const paraDono = tudo(dono.embed);
+  assert.ok(paraDono.includes('Só para a administração'));
+  assert.ok(paraDono.includes('/abrir'));
+  assert.ok(paraDono.includes('/entrar'), 'a Hestia vê os dois grupos');
 });
 
 test('/ajuda lista todos os comandos que existem de verdade', async () => {
