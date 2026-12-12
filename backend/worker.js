@@ -442,7 +442,8 @@ export class Giro {
   }
 
   async fetch(request) {
-    const { action, actor, chaveObs, id, exp, status, eventId, chatterId, channelId, sentAt, ownerId, text, viewer, referrer } = await request.json();
+    const corpo = await request.json();
+    const { action, actor, chaveObs, id, exp, status, eventId, chatterId, channelId, sentAt, ownerId, text, viewer, referrer } = corpo;
     const path = new URL(request.url).pathname;
     const now = Date.now();
     const sql = this.storage.sql;
@@ -477,7 +478,7 @@ export class Giro {
     }
     if (path === '/discord-interacao') {
       settleDynamics(state, now);
-      const resposta = await responderInteracao(state, body.interacao || {});
+      const resposta = await responderInteracao(state, corpo.interacao || {});
       sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
       return resposta;
     }

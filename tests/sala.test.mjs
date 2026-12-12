@@ -1,0 +1,172 @@
+// Testes da sala (o Durable Object) rodando em Node, com um armazenamento de
+// mentira no lugar do SQLite da Cloudflare.
+//
+// Existem por causa de um bug bobo que chegou ao ar: o tratador das interações
+// do Discord lia `body.interacao`, e `body` não existia naquele escopo. Todo
+// comando do bot estourava um ReferenceError, e o Discord mostrava isso como
+// "o aplicativo não respondeu" — sem nenhuma pista do motivo.
+//
+// Os testes de unidade não pegaram porque testavam a função de resposta
+// isolada, que está certa. O que faltava era alguém chamar a sala de fora,
+// como o Worker chama.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Giro } from '../backend/worker.js';
+
+// SQLite de mentira, só com o que a sala usa: uma tabela chave-valor para o
+// estado e uma lista de marcas de sessão.
+function armazenamentoFalso() {
+  const sala = new Map();
+  const marcas = new Map();
+  return {
+    sql: {
+      exec(query, ...params) {
+        const q = query.trim().toUpperCase();
+        if (q.startsWith('CREATE')) return { toArray: () => [] };
+        if (q.startsWith('SELECT VALUE FROM ROOM')) {
+          const valor = sala.get(1);
+          return { toArray: () => (valor === undefined ? [] : [{ value: valor }]) };
+        }
+        if (q.startsWith('INSERT OR REPLACE INTO ROOM')) {
+          sala.set(1, params[0]);
+          return { toArray: () => [] };
+        }
+        if (q.startsWith('SELECT ID FROM SESSION_MARKS')) {
+          return { toArray: () => (marcas.has(params[0]) ? [{ id: params[0] }] : []) };
+        }
+        if (q.startsWith('INSERT OR IGNORE INTO SESSION_MARKS')) {
+          marcas.set(params[0], params[1]);
+          return { toArray: () => [] };
+        }
+        if (q.startsWith('DELETE') || q.startsWith('SELECT')) return { toArray: () => [] };
+        return { toArray: () => [] };
+      },
+    },
+    // Para o teste espiar o que ficou gravado.
+    leEstado: () => (sala.has(1) ? JSON.parse(sala.get(1)) : null),
+    gravaEstado: (estado) => sala.set(1, JSON.stringify(estado)),
+  };
+}
+
+function novaSala(estadoInicial) {
+  const storage = armazenamentoFalso();
+  const sala = new Giro({ storage });
+  if (estadoInicial) storage.gravaEstado(estadoInicial);
+  const chamar = (caminho, corpo = {}) => sala.fetch(new Request('https://internal' + caminho, {
+    method: 'POST', body: JSON.stringify(corpo),
+  }));
+  return { sala, storage, chamar };
+}
+
+const ADMIN = { id: 'a1', login: 'hestiafps_', admin: true, sessionId: 's1', expires: Date.now() + 3600000 };
+
+test('a sala responde o ping do Discord sem estourar', async () => {
+  const { chamar } = novaSala();
+  const resposta = await chamar('/discord-interacao', { interacao: { type: 1 } });
+  assert.equal(resposta.status, 200);
+  assert.deepEqual(await resposta.json(), { type: 1 });
+});
+
+test('a sala responde um comando de verdade do Discord', async () => {
+  const { chamar } = novaSala();
+  const resposta = await chamar('/discord-interacao', {
+    interacao: {
+      type: 2, guild_id: 'g1', channel_id: 'c1',
+      data: { name: 'pistas' },
+      member: { user: { id: 'u1', username: 'zeca' }, permissions: '0' },
+    },
+  });
+  assert.equal(resposta.status, 200);
+  const corpo = await resposta.json();
+  assert.equal(corpo.type, 4);
+  assert.ok(corpo.data.embeds[0].title.includes('pistas'));
+});
+
+test('interação sem corpo nenhum não derruba a sala', async () => {
+  const { chamar } = novaSala();
+  const resposta = await chamar('/discord-interacao', {});
+  assert.equal(resposta.status, 200);
+  const corpo = await resposta.json();
+  assert.ok(corpo.data?.embeds?.length, 'tinha que responder alguma coisa');
+});
+
+test('o que o comando do Discord muda fica gravado', async () => {
+  const { chamar, storage } = novaSala({
+    round: {
+      id: 'r1', title: 'Sorteio das 18h', phase: 'open', endAt: Date.now() + 600000,
+      people: [], pending: [], waiting: [], rejected: [], skipped: [], result: null,
+    },
+    prizes: [], history: [], discord: { guildId: 'g1' },
+  });
+  await chamar('/discord-interacao', {
+    interacao: {
+      type: 2, guild_id: 'g1', channel_id: 'c1', data: { name: 'entrar' },
+      member: { user: { id: 'u9', username: 'novato', global_name: 'Novato' }, permissions: '0' },
+    },
+  });
+  const estado = storage.leEstado();
+  assert.equal(estado.round.pending.length, 1);
+  assert.equal(estado.round.pending[0].id, 'discord:u9');
+});
+
+test('a chave pública sai da sala para o Worker conferir a assinatura', async () => {
+  const semBot = novaSala();
+  assert.deepEqual(await (await semBot.chamar('/discord-chave')).json(), { publicKey: '' });
+
+  const comBot = novaSala({ discord: { publicKey: 'ab'.repeat(32) }, prizes: [], history: [] });
+  const r = await (await comBot.chamar('/discord-chave')).json();
+  assert.equal(r.publicKey, 'ab'.repeat(32));
+});
+
+test('a chave pública é a única coisa do bot que sai da sala', async () => {
+  const { chamar } = novaSala({
+    discord: { publicKey: 'cd'.repeat(32), token: 'TOKEN-SECRETO-DO-BOT', appId: '123' },
+    prizes: [], history: [],
+  });
+  const texto = await (await chamar('/discord-chave')).text();
+  assert.equal(texto.includes('TOKEN-SECRETO-DO-BOT'), false);
+  assert.deepEqual(Object.keys(JSON.parse(texto)), ['publicKey']);
+});
+
+test('o painel grava as credenciais do bot e recebe de volta só o estado', async () => {
+  const { chamar, storage } = novaSala({ prizes: [], history: [], round: null });
+  const resposta = await chamar('/action', {
+    actor: ADMIN,
+    action: {
+      type: 'bot:config', appId: '123456789012345678',
+      publicKey: 'ef'.repeat(32), token: 'segredo-do-bot', guildId: '987654321098765432',
+    },
+  });
+  assert.equal(resposta.status, 200);
+  const view = await resposta.json();
+  // O token não pode aparecer em lugar nenhum da resposta.
+  assert.equal(JSON.stringify(view).includes('segredo-do-bot'), false);
+  assert.equal(view.bot.temToken, true);
+  assert.equal(view.bot.pronto, true);
+  // E ficou gravado de verdade.
+  assert.equal(storage.leEstado().discord.token, 'segredo-do-bot');
+});
+
+test('quem não é a apresentadora não mexe nas credenciais do bot', async () => {
+  const { chamar, storage } = novaSala({ prizes: [], history: [], round: null });
+  const resposta = await chamar('/action', {
+    actor: { id: 'v1', login: 'alguem', admin: false, sessionId: 's2' },
+    action: { type: 'bot:config', token: 'invasor' },
+  });
+  assert.equal(resposta.status, 409);
+  assert.equal(storage.leEstado()?.discord, undefined);
+});
+
+test('as chaves de IA entram pelo painel e não saem', async () => {
+  const { chamar, storage } = novaSala({ prizes: [], history: [], round: null });
+  const resposta = await chamar('/action', {
+    actor: ADMIN,
+    action: { type: 'ia:chaves', chaves: ['chave-secreta-1111', null, 'chave-secreta-3333'], provedores: ['groq', 'groq', 'gemini'] },
+  });
+  const view = await resposta.json();
+  assert.equal(JSON.stringify(view).includes('chave-secreta'), false);
+  assert.equal(view.ia.chaves[0].fim, '••••1111');
+  assert.equal(view.ia.chaves[2].provedorNome, 'Google Gemini');
+  assert.equal(storage.leEstado().iaChaves[0], 'chave-secreta-1111');
+});
