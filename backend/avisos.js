@@ -151,6 +151,9 @@ function avisoPodio(state) {
     .map((w, i) => `${medalha[i] || '•'} **${naoVazio(w.name)}**`).join('\n');
   return {
     chave: 'podio:' + d.id,
+    // Quem solta o aviso enche isso com a narração. Aqui não, porque narrar
+    // pode esperar rede e este arquivo é todo síncrono e de graça.
+    narraCorrida: true,
     embeds: [embed({
       title: '🏁 Pódio · ' + jogo.nome,
       description: lista || 'Sem pódio.',
