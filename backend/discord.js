@@ -13,7 +13,11 @@ export const DISCORD_API = 'https://discord.com/api/v10';
 
 // Tipos que o Discord usa nas interações.
 export const TIPO = { PING: 1, COMANDO: 2, BOTAO: 3, AUTOCOMPLETAR: 4, MODAL: 5 };
-export const RESPOSTA = { PONG: 1, MENSAGEM: 4, PENSANDO: 5 };
+export const RESPOSTA = {
+  PONG: 1, MENSAGEM: 4, PENSANDO: 5,
+  ATUALIZAR: 7,   // troca a mensagem que tinha o botão
+  MODAL: 9,       // abre o formulário por cima da conversa
+};
 // 64 marca a resposta como visível só para quem usou o comando.
 export const SO_PARA_VOCE = 64;
 
