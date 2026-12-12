@@ -14,8 +14,12 @@ import { GAMES, PISTAS, armaDe } from '../docs/dynamics.js';
 import { COR } from './avisos.js';
 import {
   TIPO, RESPOSTA, SO_PARA_VOCE, darCargo, ehAdminDoServidor, garantirCargo,
-  lerComando, respostaJson,
+  lerComando, mandarDM, mandarNoCanal, respostaJson,
 } from './discord.js';
+import {
+  TIPOS, abrirTicket, atualizarMensagem, cartaoDoTicket, decidirTicket,
+  formulario, lerBotao, lerFormulario, recado, recadoParaPessoa, ticketsVazio,
+} from './tickets.js';
 
 const OPCAO = { SUB: 1, TEXTO: 3, NUMERO: 4, PESSOA: 6, CANAL: 7 };
 
@@ -30,6 +34,19 @@ export function listaDeComandos() {
     { name: 'proximo', description: 'Quando é o próximo sorteio', type: 1 },
     { name: 'participantes', description: 'Quem já está na roleta desta rodada', type: 1 },
     { name: 'ajuda', description: 'Tudo que o bot sabe fazer', type: 1 },
+    {
+      name: 'feedback', description: 'Manda uma ideia, um problema ou um pedido para a Hestia', type: 1,
+      options: [{
+        name: 'tipo', description: 'Do que se trata', type: OPCAO.TEXTO, required: false,
+        choices: [
+          { name: 'Feedback', value: 'feedback' },
+          { name: 'Problema no site', value: 'bug' },
+          { name: 'Suporte', value: 'suporte' },
+          { name: 'Parceria', value: 'parceria' },
+        ],
+      }],
+    },
+    { name: 'meustickets', description: 'Os tickets que você abriu e como estão', type: 1 },
     { name: 'live', description: 'A live está no ar? Link da Twitch', type: 1 },
     { name: 'sorteador', description: 'Como o sorteio é feito, por dentro', type: 1 },
     { name: 'top', description: 'Quem mais ganhou prêmio na live', type: 1 },
@@ -96,6 +113,13 @@ export function listaDeComandos() {
       options: [{ name: 'onde', description: 'Canal', type: OPCAO.CANAL, required: false }],
     },
     { name: 'obs', description: 'Link da tela do OBS', type: 1 },
+    {
+      name: 'tickets', description: 'Define os canais de análise e de aprovados', type: 1,
+      options: [
+        { name: 'analise', description: 'Onde os tickets caem para você ver', type: OPCAO.CANAL, required: true },
+        { name: 'aprovados', description: 'Onde vão os aprovados', type: OPCAO.CANAL, required: false },
+      ],
+    },
   ];
 }
 
@@ -161,7 +185,8 @@ const aviso = (texto) => cartao({ titulo: '⚠️ Não deu', texto, cor: COR.lav
 const feito = (titulo, texto) => cartao({ titulo: '✅ ' + titulo, texto, cor: COR.verde, semMarca: true });
 
 const SO_DA_LIVE = new Set([
-  'cargo', 'abrir', 'fechar', 'cancelar', 'pendentes', 'agendar', 'anunciar', 'canal', 'obs',
+  'cargo', 'abrir', 'fechar', 'cancelar', 'pendentes', 'agendar', 'anunciar',
+  'canal', 'obs', 'tickets',
 ]);
 
 // Quem manda na live: tem que estar dentro do servidor configurado e ser
@@ -489,10 +514,88 @@ async function comandoDeCargo(state, interacao, opcoes) {
   return aviso('Não conheço esse subcomando.');
 }
 
+// ----------------------------------------------------------------- tickets
+
+function cartaoMeusTickets(state, usuario) {
+  const meus = (state.tickets?.lista || []).filter(t => t.usuario === usuario?.id).slice(0, 10);
+  if (!meus.length) {
+    return cartao({
+      titulo: '🎫 Nenhum ticket seu', state,
+      texto: 'Manda **/feedback** para abrir um.',
+    });
+  }
+  const selo = { aberto: '⏳', aprovado: '✅', recusado: '✖️' };
+  return cartao({
+    titulo: '🎫 Seus tickets', state, cor: COR.roxo,
+    texto: meus.map(t => `${selo[t.estado] || '⏳'} **#${t.numero}** · ${TIPOS[t.tipo]?.nome || t.tipo} — ${t.assunto}`).join('\n'),
+  });
+}
+
+// A pessoa enviou o formulário: grava e manda para o canal de análise.
+async function receberFormulario(state, interacao, opcoes) {
+  const { tipo, campos } = lerFormulario(interacao);
+  const usuario = interacao.member?.user || interacao.user;
+  if (!usuario) return aviso('Não consegui ver quem é você.');
+  const canal = state.tickets?.canalAnalise;
+  if (!canal) return aviso('A Hestia ainda não definiu o canal de análise dos tickets.');
+
+  const { ticket, erro } = abrirTicket(state, {
+    tipo, assunto: campos.assunto, texto: campos.texto,
+    usuario: usuario.id, nome: usuario.global_name || usuario.username,
+  });
+  if (erro) return aviso(erro);
+
+  const enviado = await mandarNoCanal(canal, '', {
+    token: state.discord?.token, buscar: opcoes?.fetch,
+    extra: cartaoDoTicket(ticket, { comBotoes: true }),
+  });
+  if (!enviado.ok) {
+    // Não deu para avisar a Hestia: o ticket não fica pendurado sem ninguém
+    // saber dele, some da lista e a pessoa tenta de novo.
+    state.tickets.lista = state.tickets.lista.filter(t => t.id !== ticket.id);
+    return aviso('Não consegui mandar para o canal de análise: ' + enviado.erro);
+  }
+  ticket.mensagem = enviado.dados?.id || '';
+  return cartao({
+    titulo: '🎫 Ticket aberto', cor: COR.verde, state,
+    texto: `Seu **${TIPOS[tipo].nome} #${ticket.numero}** foi para a análise da Hestia.\n`
+      + 'Você recebe uma mensagem aqui quando ela decidir. Acompanha com **/meustickets**.',
+  });
+}
+
+// A Hestia tocou em aprovar ou recusar no canal de análise.
+async function decidirPeloBotao(state, interacao, opcoes) {
+  const botao = lerBotao(interacao);
+  if (!botao) return recado('Não conheço esse botão.', COR.lava);
+  if (!mandaNaLive(state, interacao)) {
+    return recado('Só a administração do servidor decide ticket.', COR.lava);
+  }
+  const quem = interacao.member?.user?.id || '';
+  const { ticket, erro } = decidirTicket(state, botao.id,
+    botao.acao === 'aprovar' ? 'aprovado' : 'recusado', quem);
+  if (erro) return recado(erro, COR.lava);
+
+  const token = state.discord?.token;
+  const aprovados = state.tickets?.canalAprovados;
+  if (ticket.estado === 'aprovado' && aprovados) {
+    await mandarNoCanal(aprovados, '', {
+      token, buscar: opcoes?.fetch, extra: cartaoDoTicket(ticket),
+    }).catch(() => {});
+  }
+  // A pessoa fica sabendo sem precisar vir perguntar. DM fechada não é falha
+  // nossa: o ticket já está decidido de qualquer jeito.
+  await mandarDM(ticket.usuario, '', {
+    token, buscar: opcoes?.fetch, extra: recadoParaPessoa(ticket, linkDoSite(state)),
+  }).catch(() => {});
+  return atualizarMensagem(ticket);
+}
+
 // --------------------------------------------------------- porta de entrada
 
 export async function responderInteracao(state, interacao, opcoes = {}) {
   if (interacao?.type === TIPO.PING) return respostaJson({ type: RESPOSTA.PONG });
+  if (interacao?.type === TIPO.MODAL) return receberFormulario(state, interacao, opcoes);
+  if (interacao?.type === TIPO.BOTAO) return decidirPeloBotao(state, interacao, opcoes);
   if (interacao?.type !== TIPO.COMANDO) return aviso('Não sei lidar com isso ainda.');
 
   const { nome, opcoes: args, usuario } = lerComando(interacao);
@@ -542,6 +645,19 @@ export async function responderInteracao(state, interacao, opcoes = {}) {
       });
     }
 
+    case 'feedback': {
+      if (!state.tickets?.canalAnalise) return aviso('A Hestia ainda não ligou os tickets por aqui.');
+      return formulario(TIPOS[args.tipo] ? args.tipo : 'feedback');
+    }
+    case 'meustickets': return cartaoMeusTickets(state, usuario);
+    case 'tickets': {
+      state.tickets ||= ticketsVazio();
+      state.tickets.canalAnalise = String(args.analise || '');
+      if (args.aprovados) state.tickets.canalAprovados = String(args.aprovados);
+      return feito('Tickets ligados',
+        `Análise em <#${state.tickets.canalAnalise}>`
+        + (state.tickets.canalAprovados ? `\nAprovados em <#${state.tickets.canalAprovados}>` : ''));
+    }
     case 'cargo': return comandoDeCargo(state, interacao, opcoes);
 
     case 'abrir': {

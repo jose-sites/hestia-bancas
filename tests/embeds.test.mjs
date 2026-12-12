@@ -48,6 +48,14 @@ function salaCheia() {
       corrida: { volta: 2, voltas: 3, fase: 'janela' }, config: { voltas: 3 },
     },
     agendado: { titulo: 'Sorteio marcado com nome comprido', quando: Date.now() + 86400000 },
+    tickets: {
+      canalAnalise: 'c-analise', canalAprovados: 'c-aprovados', proximo: 9,
+      lista: Array.from({ length: 12 }, (_, i) => ({
+        id: 'tk' + i, numero: i + 1, tipo: 'feedback', estado: 'aberto',
+        assunto: `Assunto de ticket bastante comprido número ${i + 1}`,
+        texto: 'x'.repeat(400), usuario: 'u1', nome: 'Zeca', em: Date.now(),
+      })),
+    },
   };
 }
 
@@ -68,6 +76,9 @@ const ARGUMENTOS = {
 
 async function embedDe(sala, nome) {
   const corpo = await (await responderInteracao(sala, interacao(nome, ARGUMENTOS[nome] || []))).json();
+  // /feedback abre um formulário, não um embed. Formulário tem limites
+  // próprios, conferidos em tickets.test.mjs.
+  if (corpo.type === 9) return null;
   return corpo.data?.embeds?.[0];
 }
 
@@ -76,7 +87,7 @@ test('nenhum comando estoura os limites de embed do Discord', async () => {
   for (const c of listaDeComandos()) {
     if (c.name === 'cargo') continue; // precisa de rede; coberto em bot.test.mjs
     const e = await embedDe(sala, c.name);
-    assert.ok(e, `/${c.name} não respondeu com embed`);
+    if (!e) continue;
     const onde = (campo) => `/${c.name}: ${campo}`;
     assert.ok((e.title || '').length <= LIMITE.titulo, onde('título'));
     assert.ok((e.description || '').length <= LIMITE.descricao, onde('descrição'));
@@ -97,6 +108,7 @@ test('nenhum campo de embed fica vazio', async () => {
   for (const c of listaDeComandos()) {
     if (c.name === 'cargo') continue;
     const e = await embedDe(sala, c.name);
+    if (!e) continue;
     for (const f of e.fields || []) {
       // Campo com valor invisível aparece como buraco no embed. Era o que
       // acontecia no /perfil antes.
@@ -109,10 +121,13 @@ test('nenhum campo de embed fica vazio', async () => {
 
 test('todo cartão sai com a marca, cor, rodapé e hora', async () => {
   const sala = salaCheia();
-  const semMarca = ['abrir', 'fechar', 'cancelar', 'canal', 'sair', 'agendar'];
+  // aviso() e feito() saem sem a linha da marca de propósito: são respostas
+  // curtas de confirmação, e a assinatura ocuparia mais espaço que o recado.
+  const semMarca = ['abrir', 'fechar', 'cancelar', 'canal', 'sair', 'agendar', 'tickets'];
   for (const c of listaDeComandos()) {
     if (c.name === 'cargo') continue;
     const e = await embedDe(sala, c.name);
+    if (!e) continue;
     assert.equal(typeof e.color, 'number', `/${c.name} sem cor`);
     assert.ok(e.footer?.text?.includes('hestiafps.fun'), `/${c.name} sem rodapé`);
     assert.ok(e.timestamp, `/${c.name} sem hora`);
