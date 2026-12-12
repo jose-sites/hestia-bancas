@@ -16,6 +16,7 @@ import {
   TIPO, RESPOSTA, SO_PARA_VOCE, darCargo, ehAdminDoServidor, garantirCargo,
   lerComando, mandarDM, mandarNoCanal, respostaJson,
 } from './discord.js';
+import { fatosDaCorrida, narracaoSemIA } from './narracao.js';
 import {
   TIPOS, abrirTicket, atualizarMensagem, cartaoDoTicket, decidirTicket,
   formulario, lerBotao, lerFormulario, recado, recadoParaPessoa, ticketsVazio,
@@ -47,6 +48,7 @@ export function listaDeComandos() {
       }],
     },
     { name: 'meustickets', description: 'Os tickets que você abriu e como estão', type: 1 },
+    { name: 'narrar', description: 'Como foi a última corrida, contado em duas frases', type: 1 },
     { name: 'live', description: 'A live está no ar? Link da Twitch', type: 1 },
     { name: 'sorteador', description: 'Como o sorteio é feito, por dentro', type: 1 },
     { name: 'top', description: 'Quem mais ganhou prêmio na live', type: 1 },
@@ -113,6 +115,13 @@ export function listaDeComandos() {
       options: [{ name: 'onde', description: 'Canal', type: OPCAO.CANAL, required: false }],
     },
     { name: 'obs', description: 'Link da tela do OBS', type: 1 },
+    {
+      name: 'narracao', description: 'Liga ou desliga a IA na narração das corridas', type: 1,
+      options: [{
+        name: 'ia', description: 'Com IA fica mais solto; sem IA sai na hora e de graça', type: OPCAO.TEXTO, required: true,
+        choices: [{ name: 'com IA', value: 'sim' }, { name: 'sem IA', value: 'nao' }],
+      }],
+    },
     {
       name: 'tickets', description: 'Define os canais de análise e de aprovados', type: 1,
       options: [
@@ -186,7 +195,7 @@ const feito = (titulo, texto) => cartao({ titulo: '✅ ' + titulo, texto, cor: C
 
 const SO_DA_LIVE = new Set([
   'cargo', 'abrir', 'fechar', 'cancelar', 'pendentes', 'agendar', 'anunciar',
-  'canal', 'obs', 'tickets',
+  'canal', 'obs', 'tickets', 'narracao',
 ]);
 
 // Quem manda na live: tem que estar dentro do servidor configurado e ser
@@ -514,6 +523,30 @@ async function comandoDeCargo(state, interacao, opcoes) {
   return aviso('Não conheço esse subcomando.');
 }
 
+// ---------------------------------------------------------------- narração
+
+// Lê a narração guardada quando a corrida acabou. Se não tiver, monta a da
+// casa aqui mesmo: é só conta, não chama rede, então o comando nunca falha e
+// ninguém queima cota da IA ficando a tocar nele.
+function cartaoNarracao(state) {
+  const d = state.dynamics;
+  if (!d || d.phase !== 'done') {
+    return cartao({
+      titulo: '🎙️ Nenhuma corrida terminada', state,
+      texto: 'Quando a próxima acabar, eu conto como foi.',
+    });
+  }
+  const guardada = d.narracao?.texto;
+  const texto = guardada || narracaoSemIA(fatosDaCorrida(d), (d.seed || 0) >>> 0);
+  if (!texto) return aviso('Essa corrida não deu história para contar.');
+  const jogo = GAMES[d.game];
+  return cartao({
+    titulo: '🎙️ Como foi · ' + jogo.nome, cor: COR.ouro, state,
+    texto, miniatura: arte(state, SELO[d.game] || 'selo-cavalo.png'),
+    rodape: d.narracao?.fonte === 'ia' ? 'narrado pela IA' : 'narração da casa',
+  });
+}
+
 // ----------------------------------------------------------------- tickets
 
 function cartaoMeusTickets(state, usuario) {
@@ -650,6 +683,15 @@ export async function responderInteracao(state, interacao, opcoes = {}) {
       return formulario(TIPOS[args.tipo] ? args.tipo : 'feedback');
     }
     case 'meustickets': return cartaoMeusTickets(state, usuario);
+    case 'narrar': return cartaoNarracao(state);
+    case 'narracao': {
+      state.narracao ||= {};
+      state.narracao.comIA = args.ia === 'sim';
+      return feito('Narração',
+        state.narracao.comIA
+          ? 'Com IA. Se nenhuma chave responder em 6 s, sai a versão da casa.'
+          : 'Sem IA. Sai na hora, de graça, com os fatos da corrida.');
+    }
     case 'tickets': {
       state.tickets ||= ticketsVazio();
       state.tickets.canalAnalise = String(args.analise || '');

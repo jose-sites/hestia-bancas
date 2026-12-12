@@ -309,6 +309,9 @@ export function settleDynamics(state, now = Date.now()) {
           dyn.marcaDeMudanca = now;
           break;
         }
+        c.liderancas ||= [];
+        c.liderancas.push(ordemPorPosicao(dyn.seed, c.posicao, c.chegada)
+          .filter(i => !c.eliminados.includes(i))[0] ?? -1);
         c.fase = 'janela';
         c.inicio = c.fim;
         c.fim = c.inicio + dyn.config.janelaSegundos * 1000;
@@ -389,6 +392,10 @@ export function jogarBanana(dyn, de, alvoNumero, now = Date.now()) {
     `Você já jogou ${teto === 1 ? `${arma.artigo} ${arma.nome}` : `as suas ${teto} ${arma.plural}`} desta janela.`);
   c.jogadas[de] += 1;
   c.bananas[para] += 1;
+  c.totalJogadas ||= dyn.players.map(() => 0);
+  c.totalLevadas ||= dyn.players.map(() => 0);
+  c.totalJogadas[de] = (c.totalJogadas[de] || 0) + 1;
+  c.totalLevadas[para] = (c.totalLevadas[para] || 0) + 1;
   c.historico.unshift({ de: dyn.players[de]?.name, para: dyn.players[para]?.name,
     numero, volta: c.volta, at: now });
   c.historico = c.historico.slice(0, 30);
@@ -525,6 +532,8 @@ export function dynamicsCommand(state, action, actor, now = Date.now()) {
         posicao: volta.fim, chegada: volta.chegada, partidas: dyn.players.map(() => 0),
         bananas: dyn.players.map(() => 0), jogadas: dyn.players.map(() => 0),
         recebidasVolta: dyn.players.map(() => 0), historico: [],
+        totalJogadas: dyn.players.map(() => 0), totalLevadas: dyn.players.map(() => 0),
+        liderancas: [],
       };
       return;
     }

@@ -5,6 +5,7 @@ import { IA_PADRAO, MAX_CHAVES, PROVEDORES, estadoDasChaves, salvarChaves, salva
 import { assinaturaConfere, registrarComandos } from './discord.js';
 import { listaDeComandos, responderInteracao } from './bot.js';
 import { avisosPendentes } from './avisos.js';
+import { narrar } from './narracao.js';
 import { mandarNoCanal } from './discord.js';
 
 const encoder = new TextEncoder();
@@ -261,6 +262,20 @@ async function soltarAvisos(state) {
   const lista = avisosPendentes(state).slice(0, 4);
   if (!lista.length) return false;
   for (const aviso of lista) {
+    // Narração entra como campo do pódio. Falhar aqui não pode custar o
+    // aviso, que é a parte que importa.
+    if (aviso.narraCorrida && state.dynamics) {
+      try {
+        const { texto, fonte } = await narrar(state, state.dynamics);
+        if (texto) {
+          state.dynamics.narracao = { texto, fonte, em: Date.now() };
+          aviso.embeds[0].fields = [
+            ...(aviso.embeds[0].fields || []),
+            { name: 'Como foi', value: texto },
+          ];
+        }
+      } catch { /* pódio sai sem narração */ }
+    }
     try {
       await mandarNoCanal(canal, aviso.conteudo || '', {
         token, extra: { embeds: aviso.embeds },
