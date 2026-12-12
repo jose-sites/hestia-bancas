@@ -102,7 +102,22 @@ export function listaDeComandos() {
 // -------------------------------------------------------------- utilidades
 
 const limpo = (texto) => String(texto || '').trim();
-const linkDoSite = (state) => state.siteUrl || 'https://hestiafps.fun/';
+const SITE_PADRAO = 'https://hestiafps.fun/';
+const linkDoSite = (state) => state?.siteUrl || SITE_PADRAO;
+// As imagens vêm do próprio site, que já as serve. O selo da marca tem 27 KB
+// e os dos bichos têm cerca de 1 KB: o logo original tem 1,2 MB e viraria um
+// ícone de 24 pixels, o que não faz sentido mandar a cada mensagem.
+const arte = (state, nome) => linkDoSite(state).replace(/\/+$/, '') + '/art/' + nome;
+// Miniatura de cada pista, para o embed não ser só uma barra colorida.
+const SELO = {
+  corrida: 'selo-cavalo.png', espacial: 'selo-astronauta.png',
+  escalada: 'selo-macaco.png', lava: 'selo-lava.png',
+};
+// Avatar de quem chamou, quando o Discord manda. Serve de miniatura no perfil.
+function avatarDe(usuario) {
+  if (!usuario?.id || !usuario?.avatar) return '';
+  return `https://cdn.discordapp.com/avatars/${usuario.id}/${usuario.avatar}.png?size=160`;
+}
 
 const DATA_CURTA = {
   day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
@@ -111,16 +126,28 @@ const DATA_CURTA = {
 
 // Toda resposta passa por aqui. allowed_mentions vazio sempre: nenhum texto,
 // venha de onde vier, consegue fazer o bot marcar o servidor inteiro.
-export function cartao({ titulo, texto, cor = COR.roxo, campos, rodape, miniatura, publico = false }) {
+export function cartao({
+  titulo, texto, cor = COR.roxo, campos, rodape, miniatura, publico = false,
+  state, link, semMarca = false,
+}) {
+  const site = linkDoSite(state);
   return respostaJson({
     type: RESPOSTA.MENSAGEM,
     data: {
       embeds: [{
+        // A linha de autor é o que dá identidade: sem ela o embed é uma
+        // barra colorida com texto, igual à de qualquer bot.
+        author: semMarca ? undefined : {
+          name: 'Hestia Bancas',
+          url: site,
+          icon_url: arte(state, 'selo-marca.png'),
+        },
         title: titulo,
+        url: link || undefined,
         description: texto,
         color: cor,
         fields: campos?.length ? campos : undefined,
-        footer: rodape ? { text: rodape } : undefined,
+        footer: { text: rodape ? rodape + ' · hestiafps.fun' : 'hestiafps.fun' },
         thumbnail: miniatura ? { url: miniatura } : undefined,
         timestamp: new Date().toISOString(),
       }],
@@ -130,8 +157,8 @@ export function cartao({ titulo, texto, cor = COR.roxo, campos, rodape, miniatur
   });
 }
 
-const aviso = (texto) => cartao({ titulo: '⚠️ Não deu', texto, cor: COR.lava });
-const feito = (titulo, texto) => cartao({ titulo: '✅ ' + titulo, texto, cor: COR.verde });
+const aviso = (texto) => cartao({ titulo: '⚠️ Não deu', texto, cor: COR.lava, semMarca: true });
+const feito = (titulo, texto) => cartao({ titulo: '✅ ' + titulo, texto, cor: COR.verde, semMarca: true });
 
 const SO_DA_LIVE = new Set([
   'cargo', 'abrir', 'fechar', 'cancelar', 'pendentes', 'agendar', 'anunciar', 'canal', 'obs',
@@ -182,7 +209,7 @@ function cartaoRodada(state) {
   const r = state.round;
   if (!r || r.phase === 'cancelled') {
     return cartao({
-      titulo: '😴 Nenhuma rodada aberta', publico: true,
+      titulo: '😴 Nenhuma rodada aberta', publico: true, state,
       texto: 'Manda **/proximo** para ver quando vem a próxima.',
     });
   }
@@ -191,8 +218,9 @@ function cartaoRodada(state) {
   if (r.phase === 'open') {
     const faltam = Math.max(0, Math.round((r.endAt - Date.now()) / 60000));
     return cartao({
-      titulo: '🎟️ ' + nome, cor: COR.verde, publico: true,
-      texto: 'Inscrições **abertas**. Entra em ' + linkDoSite(state) + ' ou manda **/entrar**.',
+      titulo: '🎟️ ' + nome, cor: COR.verde, publico: true, state, link: linkDoSite(state),
+      texto: `Inscrições **abertas**. [Entra no site](${linkDoSite(state)}) ou manda **/entrar** aqui.`,
+      rodape: 'Sorteio da Hestia',
       campos: [
         { name: 'Na roleta', value: String(quantos), inline: true },
         { name: 'Fecha em', value: faltam ? `~${faltam} min` : 'já já', inline: true },
@@ -208,11 +236,11 @@ function cartaoRodada(state) {
   };
   if (mapa[r.phase]) {
     const [titulo, texto, cor] = mapa[r.phase];
-    return cartao({ titulo, texto, cor, publico: true });
+    return cartao({ titulo, texto, cor, publico: true, state, link: linkDoSite(state) });
   }
   const res = r.result;
   return cartao({
-    titulo: '🏆 ' + nome + ' terminou', cor: COR.ouro, publico: true,
+    titulo: '🏆 ' + nome + ' terminou', cor: COR.ouro, publico: true, state, link: linkDoSite(state),
     texto: res ? `**${limpo(res.person?.name)}** levou **${limpo(res.prize)}**.` : 'A rodada terminou.',
   });
 }
@@ -220,11 +248,11 @@ function cartaoRodada(state) {
 function cartaoPremios(state) {
   const lista = (state.prizes || []).filter(p => p.stock > 0);
   if (!lista.length) {
-    return cartao({ titulo: '📦 Sem prêmios', texto: 'Nada em estoque no momento.', publico: true });
+    return cartao({ titulo: '📦 Sem prêmios', texto: 'Nada em estoque no momento.', publico: true, state });
   }
   const total = lista.reduce((soma, p) => soma + (p.weight || 1), 0);
   return cartao({
-    titulo: '🎁 O que está valendo', cor: COR.rosa, publico: true,
+    titulo: '🎁 O que está valendo', cor: COR.rosa, publico: true, state, link: linkDoSite(state),
     campos: lista.slice(0, 20).map(p => ({
       name: p.mystery ? '✨ Prêmio misterioso' : limpo(p.name),
       value: `${p.stock} em estoque · ${Math.round(((p.weight || 1) / total) * 1000) / 10}% de chance`,
@@ -238,14 +266,16 @@ function cartaoCorrida(state) {
   const d = state.dynamics;
   if (!d || d.phase !== 'running' || !PISTAS.includes(d.game)) {
     return cartao({
-      titulo: '🏁 Nenhuma dinâmica rolando', publico: true,
+      titulo: '🏁 Nenhuma dinâmica rolando', publico: true, state,
       texto: 'Manda **/pistas** para ver as que existem.',
     });
   }
   const jogo = GAMES[d.game];
   const c = d.corrida || {};
   return cartao({
-    titulo: '🏁 ' + jogo.nome, texto: jogo.resumo, publico: true,
+    titulo: '🏁 ' + jogo.nome, texto: jogo.resumo, publico: true, state,
+    link: linkDoSite(state) + '#dinamicas',
+    miniatura: arte(state, SELO[d.game] || 'selo-cavalo.png'),
     cor: d.game === 'lava' ? COR.lava : COR.rosa,
     campos: [
       { name: 'Na pista', value: String((d.players || []).length), inline: true },
@@ -260,21 +290,27 @@ function cartaoGanhadores(state) {
     .filter(h => h.published === true && !h.cancelled && h.revealAt <= Date.now())
     .slice(0, 10);
   if (!lista.length) {
-    return cartao({ titulo: '🏆 Ganhadores', texto: 'Nenhum resultado publicado ainda.', publico: true });
+    return cartao({ titulo: '🏆 Ganhadores', texto: 'Nenhum resultado publicado ainda.', publico: true, state });
   }
   return cartao({
-    titulo: '🏆 Últimos ganhadores', cor: COR.ouro, publico: true,
+    titulo: '🏆 Últimos ganhadores', cor: COR.ouro, publico: true, state,
+    link: linkDoSite(state) + '#historico',
     texto: lista.map(h => `• **${limpo(h.person?.name)}** — ${limpo(h.prize)}`).join('\n'),
   });
 }
 
-function cartaoPistas() {
+function cartaoPistas(state) {
   return cartao({
-    titulo: '🕹️ As pistas da sala', cor: COR.rosa, publico: true,
+    titulo: '🕹️ As pistas da sala', cor: COR.rosa, publico: true, state,
+    link: linkDoSite(state) + '#dinamicas',
+    miniatura: arte(state, 'selo-cavalo.png'),
+    texto: 'Quem entra na roleta entra nas pistas. Entre uma volta e outra, dá para jogar coisa nos outros.',
     campos: PISTAS.map(id => ({
-      name: GAMES[id].nome + ' · joga ' + armaDe(id).nome,
-      value: GAMES[id].resumo,
+      name: GAMES[id].nome,
+      value: `${GAMES[id].resumo}\n*arma:* **${armaDe(id).nome}**`,
+      inline: true,
     })),
+    rodape: 'As corridas aparecem na live',
   });
 }
 
@@ -292,34 +328,34 @@ function cartaoAjuda(state, interacao) {
         .map(c => `**/${c.name}** — ${c.description}`).join('\n'),
     });
   }
-  return cartao({ titulo: '📖 O que eu sei fazer', campos });
+  return cartao({ titulo: '📖 O que eu sei fazer', campos, state });
 }
 
 function cartaoProximo(state) {
   if (state.round?.phase === 'open') {
     return cartao({
-      titulo: '🎟️ Tem sorteio agora', cor: COR.verde, publico: true,
-      texto: 'Entra em ' + linkDoSite(state) + ' ou manda **/entrar**.',
+      titulo: '🎟️ Tem sorteio agora', cor: COR.verde, publico: true, state, link: linkDoSite(state),
+      texto: `[Entra no site](${linkDoSite(state)}) ou manda **/entrar** aqui.`,
     });
   }
   const a = state.agendado;
   if (a?.quando && a.quando > Date.now()) {
     return cartao({
-      titulo: '📅 ' + (limpo(a.titulo) || 'Próximo sorteio'), cor: COR.verde, publico: true,
+      titulo: '📅 ' + (limpo(a.titulo) || 'Próximo sorteio'), cor: COR.verde, publico: true, state,
       texto: `Marcado para **${new Date(a.quando).toLocaleString('pt-BR', DATA_CURTA)}**`,
     });
   }
-  return cartao({ titulo: '📅 Nada marcado', texto: 'Fica de olho na live.', publico: true });
+  return cartao({ titulo: '📅 Nada marcado', texto: 'Fica de olho na live.', publico: true, state });
 }
 
 function cartaoParticipantes(state) {
   const r = state.round;
   const gente = (r?.people || []).filter(p => !(r.skipped || []).includes(p.id));
   if (!gente.length) {
-    return cartao({ titulo: '👥 Roleta vazia', texto: 'Ninguém aprovado ainda.', publico: true });
+    return cartao({ titulo: '👥 Roleta vazia', texto: 'Ninguém aprovado ainda.', publico: true, state });
   }
   return cartao({
-    titulo: `👥 ${gente.length} na roleta`, cor: COR.verde, publico: true,
+    titulo: `👥 ${gente.length} na roleta`, cor: COR.verde, publico: true, state,
     texto: gente.slice(0, 40).map(p => limpo(p.name)).join(' · '),
     rodape: gente.length > 40 ? `e mais ${gente.length - 40}` : undefined,
   });
@@ -351,25 +387,26 @@ function cartaoTop(state) {
     if (nome) conta.set(nome, (conta.get(nome) || 0) + 1);
   }
   const ordem = [...conta.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
-  if (!ordem.length) return cartao({ titulo: '🥇 Top', texto: 'Ninguém ganhou nada ainda.', publico: true });
+  if (!ordem.length) return cartao({ titulo: '🥇 Top', texto: 'Ninguém ganhou nada ainda.', publico: true, state });
   const medalha = ['🥇', '🥈', '🥉'];
   return cartao({
-    titulo: '🥇 Quem mais levou prêmio', cor: COR.ouro, publico: true,
+    titulo: '🥇 Quem mais levou prêmio', cor: COR.ouro, publico: true, state,
     texto: ordem.map(([nome, n], i) => `${medalha[i] || `${i + 1}.`} **${nome}** — ${n}`).join('\n'),
   });
 }
 
 function cartaoLive(state) {
   return cartao({
-    titulo: '📺 Hestia na Twitch', publico: true,
-    texto: 'https://twitch.tv/hestiafps_\nO sorteio fica em ' + linkDoSite(state),
+    titulo: '📺 Hestia na Twitch', publico: true, state, link: 'https://twitch.tv/hestiafps_',
+    texto: `**[Assistir na Twitch](https://twitch.tv/hestiafps_)**\nO sorteio fica [no site](${linkDoSite(state)}).`,
   });
 }
 
 // Transparência: quem desconfia de sorteio merece poder conferir como é.
-function cartaoSorteador() {
+function cartaoSorteador(state) {
   return cartao({
-    titulo: '🔍 Como o sorteio é feito', publico: true,
+    titulo: '🔍 Como o sorteio é feito', publico: true, state,
+    rodape: 'Sem truque, sem mão na roda',
     campos: [
       {
         name: 'Quem sorteia',
@@ -403,8 +440,8 @@ function entrarNaRodada(state, usuario) {
   if (r.pending.length >= 1800) return aviso('A lista de análise está cheia.');
   r.pending.push({ id, name: nome, avatar: '' });
   return cartao({
-    titulo: '📝 Inscrição enviada', cor: COR.verde,
-    texto: 'A Hestia analisa antes do sorteio. Acompanha em ' + linkDoSite(state),
+    titulo: '📝 Inscrição enviada', cor: COR.verde, state,
+    texto: `A Hestia analisa antes do sorteio. Acompanha [no site](${linkDoSite(state)}).`,
   });
 }
 
@@ -470,17 +507,17 @@ export async function responderInteracao(state, interacao, opcoes = {}) {
     case 'premios': return cartaoPremios(state);
     case 'corrida': return cartaoCorrida(state);
     case 'ganhadores': return cartaoGanhadores(state);
-    case 'pistas': return cartaoPistas();
+    case 'pistas': return cartaoPistas(state);
     case 'ajuda': return cartaoAjuda(state, interacao);
     case 'proximo': return cartaoProximo(state);
     case 'participantes': return cartaoParticipantes(state);
     case 'live': return cartaoLive(state);
-    case 'sorteador': return cartaoSorteador();
+    case 'sorteador': return cartaoSorteador(state);
     case 'top': return cartaoTop(state);
 
     case 'perfil': {
       const escolhido = args.pessoa ? interacao.data?.resolved?.users?.[args.pessoa] : usuario;
-      return cartaoPerfil(state, escolhido?.global_name || escolhido?.username);
+      return cartaoPerfil(state, escolhido?.global_name || escolhido?.username, escolhido);
     }
     case 'entrar': return usuario ? entrarNaRodada(state, usuario) : aviso('Não consegui ver quem é você.');
     case 'sair': return usuario ? sairDaRodada(state, usuario) : aviso('Não consegui ver quem é você.');
