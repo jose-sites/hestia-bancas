@@ -1081,6 +1081,28 @@ function renderPanel() {
         }
       }
 
+      // Colar o card inteiro: é o caminho rápido quando o card sai num post e
+      // a luta começa em minutos.
+      const colar = create('form', undefined, 'panel-form');
+      const area = create('textarea');
+      area.name = 'texto';
+      area.rows = 7;
+      area.placeholder = 'Uma luta por linha:\nEllen x Clara\nShark x Thimagro';
+      area.setAttribute('aria-label', 'Card inteiro, uma luta por linha');
+      colar.append(create('label', 'Colar o card inteiro'), area);
+      const colarBtn = create('button', 'Trocar o card', 'button primary');
+      colarBtn.type = 'submit';
+      colar.append(colarBtn);
+      colar.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const texto = String(new FormData(colar).get('texto') || '');
+        if (data?.bolaoEstatisticas?.participantes && !confirm(
+          `Trocar o card apaga os ${data.bolaoEstatisticas.participantes} palpites que já entraram. Continuar?`)) return;
+        perform({ type: 'bolao:card', texto }, colarBtn);
+        area.value = '';
+      });
+      bolaoBox.append(colar);
+
       const addForm = create('form', undefined, 'panel-form');
       field(addForm, 'Lutador 1', 'a', { placeholder: 'quem fica no lado 1' });
       field(addForm, 'Lutador 2', 'c', { placeholder: 'quem fica no lado 2' });
