@@ -649,15 +649,18 @@ function cartaoVincular(state, usuario) {
   const { codigo, erro } = gerarCodigo(state,
     { discordId: usuario.id, nome: usuario.global_name || usuario.username });
   if (erro) return aviso(erro);
+  // Um toque só: o link leva o código junto e o site fecha o vínculo sozinho
+  // com a sessão que a pessoa já tem aberta. Nada para digitar.
+  const link = linkDoSite(state).replace(/\/+$/, '') + '/#vincular=' + codigo;
   return cartao({
     titulo: '🔗 Vincular com a Twitch', state, cor: COR.roxo,
-    texto: `Seu código é:\n\n# ${codigo}\n\n`
-      + `Abre [o site](${linkDoSite(state)}) logado com a Twitch e digita ele em **Vincular Discord**.`,
+    texto: `**[Toca aqui para vincular](${link})**\n\n`
+      + 'Abre o site logado com a Twitch e pronto — não precisa digitar nada.',
     campos: [
       { name: 'Vale por', value: '10 minutos', inline: true },
       { name: 'Serve', value: 'uma vez só', inline: true },
     ],
-    rodape: 'não mostra esse código para ninguém',
+    rodape: 'esse link é seu, não passa para ninguém',
   });
 }
 
