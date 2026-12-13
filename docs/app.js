@@ -199,7 +199,7 @@ async function perform(action, trigger) {
     if (action.type === 'ia:config') toast('Provedor da IA salvo.');
     if (action.type === 'vinculo:confirmar') toast('Discord vinculado! Agora o cargo do prêmio chega sozinho.');
     if (action.type === 'vinculo:remover') toast('Vínculo desfeito.');
-    if (action.type === 'bolao:palpitar') toast('Palpite salvo!');
+    if (action.type === 'bolao:palpitar') toast('Palpite enviado! Agora é esperar as lutas.');
   } catch (error) {
     // A linha de erro fica no topo do painel, e o painel é comprido: no
     // celular, quem está lá embaixo não vê nada acontecer. O aviso flutuante
@@ -563,7 +563,10 @@ function renderBolao() {
   const caixa = $('bolao-card');
   if (!b) { caixa.replaceChildren(); return; }
 
+  // Já palpitou: a tela vira só leitura. É um envio por pessoa.
+  const jaPalpitou = Boolean(b.meuPalpite);
   if (!bolaoEscolhas) bolaoEscolhas = { ...(b.meuPalpite || {}) };
+  const travado = jaPalpitou || !b.aberto;
   const decidido = b.lutas.some(l => l.resultado);
   const quando = b.quando ? new Date(b.quando).toLocaleString('pt-BR',
     { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
@@ -588,7 +591,7 @@ function renderBolao() {
       if (luta.resultado) {
         alvo.classList.add(luta.resultado === valor ? 'ganhou' : 'perdeu');
       }
-      if (!b.aberto) alvo.disabled = true;
+      if (travado) alvo.disabled = true;
       alvo.addEventListener('click', () => {
         // Tocar de novo no mesmo tira a escolha, que é como a pessoa conserta
         // sem ter que recarregar a página.
@@ -604,16 +607,27 @@ function renderBolao() {
 
   const rodape = create('div', undefined, 'bolao-rodape');
   const quantas = Object.keys(bolaoEscolhas).length;
-  if (b.aberto) {
+  if (jaPalpitou) {
+    rodape.append(create('span',
+      decidido ? 'seu palpite está marcado · em verde, quem ganhou'
+        : 'palpite enviado. É um só por pessoa, não dá para trocar.', 'muted note'));
+  } else if (b.aberto) {
     const salvar = button(
-      quantas === b.lutas.length ? 'Salvar palpite' : `Salvar (${quantas} de ${b.lutas.length})`,
-      (e) => perform({ type: 'bolao:palpitar', escolhas: bolaoEscolhas }, e.currentTarget),
+      quantas === b.lutas.length ? 'Enviar palpite' : `Enviar (${quantas} de ${b.lutas.length})`,
+      (e) => {
+        // Não dá para desfazer: avisa antes, não depois.
+        const faltando = b.lutas.length - quantas;
+        const recado = faltando
+          ? `Faltam ${faltando} luta(s). Enviando assim, você não concorre ao prêmio, e não dá para trocar depois. Enviar?`
+          : 'O palpite é um só e não dá para trocar depois. Enviar?';
+        if (!confirm(recado)) return;
+        perform({ type: 'bolao:palpitar', escolhas: bolaoEscolhas }, e.currentTarget);
+      },
       'primary');
     salvar.disabled = quantas === 0;
     rodape.append(salvar);
-    if (quantas && quantas < b.lutas.length) {
-      rodape.append(create('span', 'só quem acerta todas leva o prêmio', 'muted note'));
-    }
+    rodape.append(create('span',
+      'um envio por pessoa · só quem acerta todas leva o prêmio', 'muted note'));
   } else if (decidido) {
     rodape.append(create('span', 'em verde, quem ganhou', 'muted note'));
   } else {

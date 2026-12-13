@@ -627,8 +627,8 @@ function cartaoBolao(state, usuario) {
     texto: linhas.join('\n'),
     campos,
     rodape: meu
-      ? (b.aberto ? 'seu palpite está em negrito · dá para trocar até fechar' : 'seu palpite está em negrito')
-      : (b.aberto ? 'palpites abertos' : 'palpites fechados'),
+      ? 'seu palpite está em negrito · é um só, já está valendo'
+      : (b.aberto ? 'palpites abertos · vale um envio por pessoa' : 'palpites fechados'),
   });
 }
 

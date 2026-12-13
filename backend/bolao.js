@@ -117,8 +117,13 @@ export function palpitar(b, actor, escolhas, agora = Date.now()) {
   if (!b.aberto) return { erro: 'Os palpites já fecharam.' };
   if (!b.lutas.length) return { erro: 'O card ainda não tem luta nenhuma.' };
 
-  const jaTinha = b.palpites[actor.id];
-  if (!jaTinha && Object.keys(b.palpites).length >= MAX_PALPITES) {
+  // Um envio só. Palpite que pode ser trocado enquanto a luta rola não é
+  // palpite: quem esperasse o primeiro round sairia na frente de quem jogou
+  // antes. Por isso trava no primeiro envio, e não no fechamento do card.
+  if (b.palpites[actor.id]) {
+    return { erro: 'Você já palpitou. O palpite é um só e não dá para trocar.' };
+  }
+  if (Object.keys(b.palpites).length >= MAX_PALPITES) {
     return { erro: 'O bolão está cheio.' };
   }
 
@@ -136,7 +141,6 @@ export function palpitar(b, actor, escolhas, agora = Date.now()) {
     login: String(actor.login || '').toLowerCase(),
     escolhas: limpas,
     em: agora,
-    trocou: jaTinha ? (jaTinha.trocou || 0) + 1 : 0,
   };
   return { palpite: b.palpites[actor.id], completo: Object.keys(limpas).length === b.lutas.length };
 }

@@ -510,3 +510,16 @@ test('sem canal posto, nada é mandado', async () => {
     globalThis.fetch = buscarOriginal;
   }
 });
+
+test('pela sala, o segundo palpite da mesma pessoa é recusado', async () => {
+  const { chamar, storage } = salaComDespertador({ round: null, prizes: [], history: [] });
+  const zeca = { id: '999', login: 'zeca', name: 'Zeca', sessionId: 's9', expires: Date.now() + 3600000 };
+  await chamar('/action', { action: { type: 'bolao:criar', titulo: 'B' }, actor: ADMIN });
+  await chamar('/action', { action: { type: 'bolao:card', texto: 'A x B\nC x D' }, actor: ADMIN });
+
+  assert.equal((await chamar('/action', { action: { type: 'bolao:palpitar', escolhas: { l1: 1, l2: 1 } }, actor: zeca })).status, 200);
+  const segundo = await chamar('/action', { action: { type: 'bolao:palpitar', escolhas: { l1: 2, l2: 2 } }, actor: zeca });
+  assert.equal(segundo.status, 409);
+  assert.match((await segundo.json()).error, /já palpitou/);
+  assert.deepEqual(storage.leEstado().bolao.palpites['999'].escolhas, { l1: 1, l2: 1 });
+});
