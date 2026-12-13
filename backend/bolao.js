@@ -20,12 +20,13 @@ export function bolaoVazio() {
 
 const limpo = (t, n = MAX_NOME) => String(t || '').trim().slice(0, n);
 
-export function criarBolao({ titulo, quando, premio }, agora = Date.now()) {
+export function criarBolao({ titulo, quando, premio, canal }, agora = Date.now()) {
   return {
     id: 'b' + agora.toString(36),
     titulo: limpo(titulo, 80) || 'Bolão',
     quando: Number(quando) || 0,
     premio: limpo(premio, 60),
+    canal: String(canal || '').replace(/\D/g, '').slice(0, 25),
     aberto: true,
     criadoEm: agora,
     lutas: [],
@@ -209,4 +210,39 @@ export function campeoes(b) {
   const faltam = b.lutas.filter(l => !l.resultado).length;
   if (faltam) return { fechado: false, faltam, lista: [] };
   return { fechado: true, faltam: 0, lista: placar(b).filter(e => e.vivo && e.completo) };
+}
+
+// ------------------------------------------------- o cartão do palpite
+
+// Vai para o canal assim que a pessoa salva. Mostra o que ela escolheu, em
+// negrito, contra quem. É o "print" que ela compartilha no chat.
+export function cartaoDoPalpite(b, palpite, { site = 'https://hestiafps.fun/', avatar = '', discordId = '' } = {}) {
+  const linhas = b.lutas.map(l => {
+    const e = palpite.escolhas[l.id];
+    if (e === 1) return `\`${String(l.n).padStart(2)}\` **${l.a}** · ${l.c}`;
+    if (e === 2) return `\`${String(l.n).padStart(2)}\` ${l.a} · **${l.c}**`;
+    return `\`${String(l.n).padStart(2)}\` ${l.a} · ${l.c} — *em branco*`;
+  });
+  const quantas = Object.keys(palpite.escolhas).length;
+  const completo = quantas === b.lutas.length;
+  return {
+    embeds: [{
+      author: {
+        name: palpite.nome + ' palpitou',
+        icon_url: avatar || undefined,
+        url: site,
+      },
+      title: '🥊 ' + b.titulo,
+      description: linhas.join('\n'),
+      color: completo ? 0x88efdb : 0xbd91ff,
+      fields: [{
+        name: 'Card',
+        value: completo ? `${quantas} de ${b.lutas.length} — completo` : `${quantas} de ${b.lutas.length} — falta fechar`,
+        inline: true,
+      }].concat(b.premio ? [{ name: 'Valendo', value: b.premio, inline: true }] : []),
+      footer: { text: (discordId ? '' : 'palpite pelo site · ') + 'hestiafps.fun' },
+      timestamp: new Date(palpite.em).toISOString(),
+    }],
+    allowed_mentions: { parse: [] },
+  };
 }

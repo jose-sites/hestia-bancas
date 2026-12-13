@@ -10,7 +10,7 @@ import { premiarNoDiscord } from './premiado.js';
 import { COMPASSO, atualizarAoVivo, proximaEdicao } from './aovivo.js';
 import {
   adicionarLuta, campeoes, criarBolao, estatisticas, fechar, marcarResultado,
-  palpitar, palpiteDe, placar as placarBolao, removerLuta, trocarCard,
+  cartaoDoPalpite, palpitar, palpiteDe, placar as placarBolao, removerLuta, trocarCard,
 } from './bolao.js';
 import { confirmarCodigo, desvincular, discordDe, limparPendentes } from './vinculo.js';
 import { mandarNoCanal } from './discord.js';
@@ -294,11 +294,25 @@ async function soltarAvisos(state) {
 
 // Ações ia:* do painel. Só a apresentadora mexe nisto, e a chave em si nunca
 // sai deste Worker: o painel manda a chave nova e recebe de volta só a máscara.
-function comandoBolao(state, action, actor, now) {
+async function comandoBolao(state, action, actor, now) {
   // Palpitar é para qualquer um que entrou. O resto é só da Hestia.
   if (action.type === 'bolao:palpitar') {
     const { erro, palpite, completo } = palpitar(state.bolao, actor, action.escolhas, now);
     if (erro) throw new Error(erro);
+    // O cartão vai para o canal na hora. Falhar aqui não pode custar o
+    // palpite, que já está gravado.
+    const canal = state.bolao.canal;
+    if (canal && state.discord?.token) {
+      try {
+        await mandarNoCanal(canal, '', {
+          token: state.discord.token,
+          extra: cartaoDoPalpite(state.bolao, palpite, {
+            site: state.siteUrl,
+            discordId: discordDe(state, actor.id),
+          }),
+        });
+      } catch { /* o palpite vale mesmo sem o cartão */ }
+    }
     return { palpite, completo };
   }
   if (!actor?.admin) throw new Error('Só a Hestia mexe no bolão.');
@@ -314,6 +328,7 @@ function comandoBolao(state, action, actor, now) {
   const passos = {
     'bolao:luta': () => adicionarLuta(b, action),
     'bolao:card': () => trocarCard(b, action.texto),
+    'bolao:canal': () => { b.canal = String(action.canal || '').replace(/\D/g, '').slice(0, 25); return { ok: true }; },
     'bolao:tirarluta': () => removerLuta(b, action.lutaId),
     'bolao:resultado': () => marcarResultado(b, action.lutaId, action.resultado),
     'bolao:fechar': () => fechar(b, action.fechado !== false),
@@ -714,7 +729,7 @@ export class Giro {
       try {
         if (doBot) await comandoBot(state, action, actor);
         else if (doVinculo) comandoVinculo(state, action, actor, now);
-        else if (doBolao) comandoBolao(state, action, actor, now);
+        else if (doBolao) await comandoBolao(state, action, actor, now);
         else if (daIA) comandoIA(state, action, actor);
         else if (dinamica) dynamicsCommand(state, action, actor, now);
         else command(state, action, actor, now);
@@ -753,7 +768,7 @@ export class Giro {
       if (state.bolao) {
         view.bolao = {
           id: state.bolao.id, titulo: state.bolao.titulo, quando: state.bolao.quando,
-          premio: state.bolao.premio, aberto: state.bolao.aberto,
+          premio: state.bolao.premio, aberto: state.bolao.aberto, canal: actor.admin ? (state.bolao.canal || '') : '',
           lutas: state.bolao.lutas.map(l => ({ id: l.id, n: l.n, a: l.a, c: l.c, resultado: l.resultado })),
           participantes: Object.keys(state.bolao.palpites).length,
           meuPalpite: palpiteDe(state.bolao, actor.id)?.escolhas || null,

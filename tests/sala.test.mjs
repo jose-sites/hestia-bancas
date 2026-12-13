@@ -444,3 +444,69 @@ test('a vista dá o card a todos e as contas só à Hestia', async () => {
   assert.equal(dela.bolaoEstatisticas.lutas[0].votosA, 1);
   assert.ok(Array.isArray(dela.bolaoPlacar));
 });
+
+test('palpite salvo cai no canal do Discord na hora', async () => {
+  const enviados = [];
+  const buscarOriginal = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    enviados.push({ url, corpo: init.body ? JSON.parse(init.body) : null });
+    return { ok: true, status: 200, json: async () => ({ id: 'msg-1' }) };
+  };
+  try {
+    const { chamar } = salaComDespertador({
+      round: null, prizes: [], history: [],
+      discord: { guildId: 'g1', token: 'tok' },
+    });
+    const zeca = { id: '999', login: 'zeca', name: 'Zeca', sessionId: 's9', expires: Date.now() + 3600000 };
+    await chamar('/action', { action: { type: 'bolao:criar', titulo: 'Boxe do Yuri', canal: '1581781563983659018' }, actor: ADMIN });
+    await chamar('/action', { action: { type: 'bolao:card', texto: 'Ellen x Claira\nShark x GRM' }, actor: ADMIN });
+    enviados.length = 0;
+
+    const r = await chamar('/action', { action: { type: 'bolao:palpitar', escolhas: { l1: 1, l2: 2 } }, actor: zeca });
+    assert.equal(r.status, 200);
+    const noCanal = enviados.filter(e => e.url.includes('/channels/1581781563983659018/messages'));
+    assert.equal(noCanal.length, 1, 'tinha que sair um cartão');
+    assert.match(noCanal[0].corpo.embeds[0].author.name, /Zeca palpitou/);
+    assert.ok(noCanal[0].corpo.embeds[0].description.includes('**Ellen**'));
+  } finally {
+    globalThis.fetch = buscarOriginal;
+  }
+});
+
+test('Discord fora do ar não impede o palpite de ser salvo', async () => {
+  const buscarOriginal = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error('rede caiu'); };
+  try {
+    const { chamar, storage } = salaComDespertador({
+      round: null, prizes: [], history: [],
+      discord: { guildId: 'g1', token: 'tok' },
+    });
+    const zeca = { id: '999', login: 'zeca', name: 'Zeca', sessionId: 's9', expires: Date.now() + 3600000 };
+    await chamar('/action', { action: { type: 'bolao:criar', titulo: 'B', canal: '123' }, actor: ADMIN });
+    await chamar('/action', { action: { type: 'bolao:card', texto: 'A x B' }, actor: ADMIN });
+    const r = await chamar('/action', { action: { type: 'bolao:palpitar', escolhas: { l1: 1 } }, actor: zeca });
+    assert.equal(r.status, 200, 'o palpite vale mesmo sem o cartão');
+    assert.deepEqual(storage.leEstado().bolao.palpites['999'].escolhas, { l1: 1 });
+  } finally {
+    globalThis.fetch = buscarOriginal;
+  }
+});
+
+test('sem canal posto, nada é mandado', async () => {
+  const enviados = [];
+  const buscarOriginal = globalThis.fetch;
+  globalThis.fetch = async (url) => { enviados.push(url); return { ok: true, status: 200, json: async () => ({}) }; };
+  try {
+    const { chamar } = salaComDespertador({
+      round: null, prizes: [], history: [], discord: { guildId: 'g1', token: 'tok' },
+    });
+    const zeca = { id: '999', login: 'zeca', name: 'Zeca', sessionId: 's9', expires: Date.now() + 3600000 };
+    await chamar('/action', { action: { type: 'bolao:criar', titulo: 'B' }, actor: ADMIN });
+    await chamar('/action', { action: { type: 'bolao:card', texto: 'A x B' }, actor: ADMIN });
+    enviados.length = 0;
+    await chamar('/action', { action: { type: 'bolao:palpitar', escolhas: { l1: 1 } }, actor: zeca });
+    assert.deepEqual(enviados, []);
+  } finally {
+    globalThis.fetch = buscarOriginal;
+  }
+});

@@ -297,3 +297,39 @@ test('card colado vazio ou sem separador explica o formato', async () => {
   }
   assert.equal(b.lutas.length, 3, 'e não mexe no card que estava de pé');
 });
+
+// ------------------------------------------- cartão que vai para o canal
+
+test('o cartão do palpite marca em negrito o que a pessoa escolheu', async () => {
+  const { cartaoDoPalpite } = await import('../backend/bolao.js');
+  const b = cardDeTres();
+  palpitar(b, ZECA, { l1: 1, l2: 2, l3: 1 });
+  const c = cartaoDoPalpite(b, palpiteDe(b, 'u1'), { site: 'https://hestiafps.fun/' });
+  const e = c.embeds[0];
+
+  assert.match(e.author.name, /^Zeca palpitou$/);
+  assert.match(e.title, /UFC 322/);
+  assert.ok(e.description.includes('**Ellen** · Claire'), 'escolheu o 1');
+  assert.ok(e.description.includes('Yuri · **Diego**'), 'escolheu o 2');
+  assert.ok(e.fields.some(f => f.value.includes('completo')));
+  assert.ok(e.fields.some(f => f.name === 'Valendo' && f.value.includes('R$ 30')));
+  // Cabe no embed e não marca ninguém sem querer.
+  assert.ok(e.description.length <= 4096);
+  assert.deepEqual(c.allowed_mentions, { parse: [] });
+});
+
+test('o cartão mostra o que ficou em branco em vez de esconder', async () => {
+  const { cartaoDoPalpite } = await import('../backend/bolao.js');
+  const b = cardDeTres();
+  palpitar(b, ZECA, { l1: 1 });
+  const e = cartaoDoPalpite(b, palpiteDe(b, 'u1')).embeds[0];
+  assert.match(e.description, /em branco/);
+  assert.ok(e.fields.some(f => f.value.includes('falta fechar')));
+});
+
+test('o canal só guarda dígito, venha como vier', async () => {
+  const { criarBolao } = await import('../backend/bolao.js');
+  assert.equal(criarBolao({ canal: ' <#1581781563983659018> ' }, 1).canal, '1581781563983659018');
+  assert.equal(criarBolao({ canal: 'nenhum' }, 1).canal, '');
+  assert.equal(criarBolao({}, 1).canal, '');
+});
