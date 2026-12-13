@@ -8,6 +8,10 @@ import { avisosPendentes } from './avisos.js';
 import { narrar } from './narracao.js';
 import { premiarNoDiscord } from './premiado.js';
 import { COMPASSO, atualizarAoVivo, proximaEdicao } from './aovivo.js';
+import {
+  adicionarLuta, campeoes, criarBolao, estatisticas, fechar, marcarResultado,
+  palpitar, palpiteDe, placar as placarBolao, removerLuta,
+} from './bolao.js';
 import { confirmarCodigo, desvincular, discordDe, limparPendentes } from './vinculo.js';
 import { mandarNoCanal } from './discord.js';
 
@@ -290,6 +294,36 @@ async function soltarAvisos(state) {
 
 // Ações ia:* do painel. Só a apresentadora mexe nisto, e a chave em si nunca
 // sai deste Worker: o painel manda a chave nova e recebe de volta só a máscara.
+function comandoBolao(state, action, actor, now) {
+  // Palpitar é para qualquer um que entrou. O resto é só da Hestia.
+  if (action.type === 'bolao:palpitar') {
+    const { erro, palpite, completo } = palpitar(state.bolao, actor, action.escolhas, now);
+    if (erro) throw new Error(erro);
+    return { palpite, completo };
+  }
+  if (!actor?.admin) throw new Error('Só a Hestia mexe no bolão.');
+
+  if (action.type === 'bolao:criar') {
+    state.bolao = criarBolao(action, now);
+    return state.bolao;
+  }
+  if (action.type === 'bolao:apagar') { state.bolao = null; return true; }
+
+  const b = state.bolao;
+  if (!b) throw new Error('Não há bolão aberto.');
+  const passos = {
+    'bolao:luta': () => adicionarLuta(b, action),
+    'bolao:tirarluta': () => removerLuta(b, action.lutaId),
+    'bolao:resultado': () => marcarResultado(b, action.lutaId, action.resultado),
+    'bolao:fechar': () => fechar(b, action.fechado !== false),
+  };
+  const passo = passos[action.type];
+  if (!passo) throw new Error('Ação de bolão desconhecida.');
+  const r = passo();
+  if (r?.erro) throw new Error(r.erro);
+  return r;
+}
+
 function comandoVinculo(state, action, actor, now) {
   if (!actor?.id) throw new Error('Entre com a Twitch para continuar.');
   if (action.type === 'vinculo:confirmar') {
@@ -674,10 +708,12 @@ export class Giro {
     const daIA = action && typeof action.type === 'string' && action.type.startsWith('ia:');
     const doBot = action && typeof action.type === 'string' && action.type.startsWith('bot:');
     const doVinculo = action && typeof action.type === 'string' && action.type.startsWith('vinculo:');
+    const doBolao = action && typeof action.type === 'string' && action.type.startsWith('bolao:');
     if (action) {
       try {
         if (doBot) await comandoBot(state, action, actor);
         else if (doVinculo) comandoVinculo(state, action, actor, now);
+        else if (doBolao) comandoBolao(state, action, actor, now);
         else if (daIA) comandoIA(state, action, actor);
         else if (dinamica) dynamicsCommand(state, action, actor, now);
         else command(state, action, actor, now);
@@ -713,6 +749,20 @@ export class Giro {
       view.myReferralCount = sql.exec('SELECT COUNT(*) AS total FROM referrals WHERE referrer_id = ?', actor.id).toArray()[0]?.total || 0;
       const source = sql.exec('SELECT referrer_name, referrer_login FROM referrals WHERE viewer_id = ?', actor.id).toArray()[0];
       view.myReferrer = source ? { name: source.referrer_name, login: source.referrer_login } : null;
+      if (state.bolao) {
+        view.bolao = {
+          id: state.bolao.id, titulo: state.bolao.titulo, quando: state.bolao.quando,
+          premio: state.bolao.premio, aberto: state.bolao.aberto,
+          lutas: state.bolao.lutas.map(l => ({ id: l.id, n: l.n, a: l.a, c: l.c, resultado: l.resultado })),
+          participantes: Object.keys(state.bolao.palpites).length,
+          meuPalpite: palpiteDe(state.bolao, actor.id)?.escolhas || null,
+        };
+        if (actor.admin) {
+          view.bolaoEstatisticas = estatisticas(state.bolao);
+          view.bolaoPlacar = placarBolao(state.bolao).slice(0, 50);
+          view.bolaoCampeoes = campeoes(state.bolao);
+        }
+      }
       const meuDiscord = discordDe(state, actor.id);
       view.meuVinculo = meuDiscord
         ? { ligado: true, nome: state.vinculos?.porTwitch?.[actor.id]?.discordNome || '' }

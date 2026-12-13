@@ -170,7 +170,7 @@ async function perform(action, trigger) {
       const state = loadDemo();
       // A IA vive só no Worker, então no teste não há o que salvar.
       if (action.type.startsWith('ia:') || action.type.startsWith('bot:')
-        || action.type.startsWith('vinculo:')) {
+        || action.type.startsWith('vinculo:') || action.type.startsWith('bolao:')) {
         toast('No perfil de teste nada disso é salvo.');
         mutating = false;
         if (trigger) trigger.disabled = false;
@@ -199,6 +199,7 @@ async function perform(action, trigger) {
     if (action.type === 'ia:config') toast('Provedor da IA salvo.');
     if (action.type === 'vinculo:confirmar') toast('Discord vinculado! Agora o cargo do prêmio chega sozinho.');
     if (action.type === 'vinculo:remover') toast('Vínculo desfeito.');
+    if (action.type === 'bolao:palpitar') toast('Palpite salvo!');
   } catch (error) {
     // A linha de erro fica no topo do painel, e o painel é comprido: no
     // celular, quem está lá embaixo não vê nada acontecer. O aviso flutuante
@@ -547,6 +548,78 @@ function renderPublic() {
     row.append(person);
     return row;
   }) : [create('div', historyQuery ? 'Nenhum vencedor corresponde à busca.' : 'A Hestia ainda não publicou vencedores no histórico.', 'empty muted')]));
+}
+
+// As escolhas em curso vivem aqui até a pessoa salvar, para ela poder tocar
+// nas lutas na ordem que quiser sem mandar um pedido por toque.
+let bolaoEscolhas = null;
+let bolaoVersion;
+
+function renderBolao() {
+  const b = data?.bolao;
+  const chave = JSON.stringify([b, bolaoEscolhas]);
+  if (chave === bolaoVersion) return;
+  bolaoVersion = chave;
+  const caixa = $('bolao-card');
+  if (!b) { caixa.replaceChildren(); return; }
+
+  if (!bolaoEscolhas) bolaoEscolhas = { ...(b.meuPalpite || {}) };
+  const decidido = b.lutas.some(l => l.resultado);
+  const quando = b.quando ? new Date(b.quando).toLocaleString('pt-BR',
+    { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+  $('bolao-resumo').textContent = [
+    b.titulo,
+    quando && ('começa ' + quando),
+    b.premio && ('vale ' + b.premio),
+    b.aberto ? 'palpites abertos' : 'palpites fechados',
+    `${b.participantes} ${b.participantes === 1 ? 'palpite' : 'palpites'}`,
+  ].filter(Boolean).join(' · ');
+
+  const lista = create('div', undefined, 'bolao-lista');
+  for (const luta of b.lutas) {
+    const linha = create('div', undefined, 'bolao-luta');
+    linha.append(create('span', String(luta.n), 'bolao-n'));
+    for (const [valor, nome] of [[1, luta.a], [2, luta.c]]) {
+      const alvo = create('button', nome, 'bolao-escolha');
+      alvo.type = 'button';
+      const escolhido = bolaoEscolhas[luta.id] === valor;
+      alvo.setAttribute('aria-pressed', escolhido ? 'true' : 'false');
+      alvo.setAttribute('aria-label', `Luta ${luta.n}: ${nome}`);
+      if (luta.resultado) {
+        alvo.classList.add(luta.resultado === valor ? 'ganhou' : 'perdeu');
+      }
+      if (!b.aberto) alvo.disabled = true;
+      alvo.addEventListener('click', () => {
+        // Tocar de novo no mesmo tira a escolha, que é como a pessoa conserta
+        // sem ter que recarregar a página.
+        bolaoEscolhas[luta.id] = escolhido ? undefined : valor;
+        if (!bolaoEscolhas[luta.id]) delete bolaoEscolhas[luta.id];
+        bolaoVersion = undefined;
+        renderBolao();
+      });
+      linha.append(alvo);
+    }
+    lista.append(linha);
+  }
+
+  const rodape = create('div', undefined, 'bolao-rodape');
+  const quantas = Object.keys(bolaoEscolhas).length;
+  if (b.aberto) {
+    const salvar = button(
+      quantas === b.lutas.length ? 'Salvar palpite' : `Salvar (${quantas} de ${b.lutas.length})`,
+      (e) => perform({ type: 'bolao:palpitar', escolhas: bolaoEscolhas }, e.currentTarget),
+      'primary');
+    salvar.disabled = quantas === 0;
+    rodape.append(salvar);
+    if (quantas && quantas < b.lutas.length) {
+      rodape.append(create('span', 'só quem acerta todas leva o prêmio', 'muted note'));
+    }
+  } else if (decidido) {
+    rodape.append(create('span', 'em verde, quem ganhou', 'muted note'));
+  } else {
+    rodape.append(create('span', 'os palpites fecharam, agora é esperar', 'muted note'));
+  }
+  caixa.replaceChildren(lista, rodape);
 }
 
 let vinculoVersion;
@@ -947,6 +1020,106 @@ function renderPanel() {
     }
   }
 
+  // ------------------------------------------------------------------ bolão
+  const bolaoBox = controlBox('Bolão da luta');
+  {
+    const b = data?.bolao;
+    const est = data?.bolaoEstatisticas;
+    if (!b) {
+      bolaoBox.append(create('p', 'Nenhum bolão criado. Monte o card abaixo e a tela de palpite aparece para quem entrou.', 'muted note'));
+      const form = create('form', undefined, 'panel-form');
+      field(form, 'Título', 'titulo', { placeholder: 'UFC 322' });
+      field(form, 'Começa em', 'quando', { type: 'datetime-local', required: false });
+      field(form, 'Prêmio', 'premio', { required: false, placeholder: 'Banca de R$ 30' });
+      const criar = create('button', 'Criar bolão', 'button primary');
+      criar.type = 'submit';
+      form.append(criar);
+      form.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const d = new FormData(form);
+        const quando = String(d.get('quando') || '');
+        perform({
+          type: 'bolao:criar',
+          titulo: String(d.get('titulo') || '').trim(),
+          premio: String(d.get('premio') || '').trim(),
+          quando: quando ? new Date(quando).getTime() : 0,
+        }, criar);
+      });
+      bolaoBox.append(form);
+    } else {
+      bolaoBox.append(create('p',
+        `${b.titulo} · ${est?.participantes || 0} palpitaram · ${est?.completos || 0} com o card inteiro`,
+        'muted note'));
+
+      // Estatísticas da luta: é contagem de palpite, não chance de ganhar.
+      // O aviso fica aqui para o número não ser lido como odds.
+      if (est?.lutas?.length) {
+        bolaoBox.append(create('p', 'Isto é como o chat palpitou, não a chance real de cada um ganhar.', 'muted note'));
+        for (const l of est.lutas) {
+          const bloco = create('div', undefined, 'manage-row');
+          const titulo = create('span', `${l.n}. ${l.a} ${l.fatiaA}% × ${l.fatiaC}% ${l.c}`);
+          if (l.resultado) titulo.append(create('strong', '  ✓ ' + (l.resultado === 1 ? l.a : l.c)));
+          const barra = create('div', undefined, 'bolao-barra');
+          const cheio = create('span');
+          cheio.style.width = l.fatiaA + '%';
+          barra.append(cheio);
+          const fatia = create('div', undefined, 'bolao-fatia');
+          fatia.append(create('span', `${l.total} voto${l.total === 1 ? '' : 's'}`), barra);
+          bloco.append(titulo, fatia);
+          for (const [valor, nome] of [[1, l.a], [2, l.c]]) {
+            bloco.append(button(nome + ' ganhou',
+              (e) => perform({ type: 'bolao:resultado', lutaId: l.id, resultado: valor }, e.currentTarget),
+              l.resultado === valor ? 'primary' : 'ghost'));
+          }
+          if (l.resultado) {
+            bloco.append(button('limpar',
+              (e) => perform({ type: 'bolao:resultado', lutaId: l.id, resultado: 0 }, e.currentTarget), 'ghost'));
+          }
+          bloco.append(button('tirar',
+            (e) => perform({ type: 'bolao:tirarluta', lutaId: l.id }, e.currentTarget), 'ghost danger'));
+          bolaoBox.append(bloco);
+        }
+      }
+
+      const addForm = create('form', undefined, 'panel-form');
+      field(addForm, 'Lutador 1', 'a', { placeholder: 'quem fica no lado 1' });
+      field(addForm, 'Lutador 2', 'c', { placeholder: 'quem fica no lado 2' });
+      const addBtn = create('button', 'Adicionar luta', 'button');
+      addBtn.type = 'submit';
+      addForm.append(addBtn);
+      addForm.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const d = new FormData(addForm);
+        perform({ type: 'bolao:luta', a: String(d.get('a') || ''), c: String(d.get('c') || '') }, addBtn);
+        addForm.reset();
+      });
+      bolaoBox.append(addForm);
+
+      const acoes = create('div', undefined, 'manage-row');
+      acoes.append(button(b.aberto ? 'Fechar palpites' : 'Reabrir palpites',
+        (e) => perform({ type: 'bolao:fechar', fechado: b.aberto }, e.currentTarget),
+        b.aberto ? 'primary' : 'ghost'));
+      acoes.append(button('Apagar bolão',
+        (e) => perform({ type: 'bolao:apagar' }, e.currentTarget), 'ghost danger'));
+      bolaoBox.append(acoes);
+
+      const camp = data?.bolaoCampeoes;
+      if (camp?.fechado) {
+        bolaoBox.append(create('p', camp.lista.length
+          ? 'Acertou tudo: ' + camp.lista.map(e => e.nome).join(', ')
+          : 'Ninguém acertou o card inteiro.', 'muted note'));
+      } else if (camp?.faltam) {
+        bolaoBox.append(create('p', `Faltam ${camp.faltam} resultado(s) para sair o campeão.`, 'muted note'));
+      }
+      for (const e of (data?.bolaoPlacar || []).slice(0, 12)) {
+        const linha = create('div', undefined, 'manage-row');
+        linha.append(create('span', e.nome),
+          create('span', `${e.acertos} certo(s), ${e.erros} erro(s)`, e.vivo ? 'muted' : 'warn'));
+        bolaoBox.append(linha);
+      }
+    }
+  }
+
   // --------------------------------------------------------------- IA do bot
   const iaBox = controlBox('IA do bot');
   {
@@ -1041,6 +1214,7 @@ function renderPanel() {
     ['numeros', 'Números', [stats]],
     ['aparencia', 'Aparência', [settingsBox]],
     ['obs', 'OBS e chat', [obsBox, chatBox]],
+    ['bolao', 'Bolão', [bolaoBox]],
     ['bot', 'Bot do Discord', [botBox]],
     ['ia', 'IA do bot', [iaBox]],
   ];
@@ -1077,6 +1251,10 @@ function renderRoute() {
   // não há código nenhum para digitar.
   $('vinculo').hidden = obs || !['inicio', 'premios'].includes(page) || !data?.meuVinculo;
   renderVinculo();
+  // O bolão aparece para quem entrou, enquanto existir um. Depois de decidido
+  // ele continua à mostra, porque é onde a pessoa confere o que acertou.
+  $('bolao').hidden = obs || !['inicio', 'premios'].includes(page) || !data?.bolao || !data?.viewer;
+  renderBolao();
   $('my-referrals').hidden = obs || page !== 'inicio' || !data?.viewer;
   $('premios').hidden = page !== 'premios';
   $('historico').hidden = page !== 'historico';

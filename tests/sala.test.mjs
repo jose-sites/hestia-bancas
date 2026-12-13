@@ -401,3 +401,46 @@ test('o diagnóstico guarda qual foi o último comando', async () => {
   const saude = await (await chamar('/discord-saude', {})).json();
   assert.equal(saude.ultimoComando, 'corrida');
 });
+
+// ------------------------------------------- bolão pela sala
+
+test('palpitar pela ação do site grava, e só a Hestia monta o card', async () => {
+  const { chamar, storage } = salaComDespertador({ round: null, prizes: [], history: [] });
+  const zeca = { id: '999', login: 'zeca', name: 'Zeca', sessionId: 's9', expires: Date.now() + 3600000 };
+
+  // Quem não é a Hestia não cria bolão nem mexe no card.
+  const negado = await chamar('/action', { action: { type: 'bolao:criar', titulo: 'UFC 322' }, actor: zeca });
+  assert.equal(negado.status, 409);
+  assert.match((await negado.json()).error, /Só a Hestia/);
+
+  await chamar('/action', { action: { type: 'bolao:criar', titulo: 'UFC 322', premio: 'Banca de R$ 30' }, actor: ADMIN });
+  await chamar('/action', { action: { type: 'bolao:luta', a: 'Ellen', c: 'Claire' }, actor: ADMIN });
+  await chamar('/action', { action: { type: 'bolao:luta', a: 'Yuri', c: 'Diego' }, actor: ADMIN });
+
+  const r = await chamar('/action', { action: { type: 'bolao:palpitar', escolhas: { l1: 1, l2: 2 } }, actor: zeca });
+  assert.equal(r.status, 200);
+  assert.deepEqual(storage.leEstado().bolao.palpites['999'].escolhas, { l1: 1, l2: 2 });
+});
+
+test('a vista dá o card a todos e as contas só à Hestia', async () => {
+  const { chamar } = salaComDespertador({ round: null, prizes: [], history: [] });
+  const zeca = { id: '999', login: 'zeca', name: 'Zeca', sessionId: 's9', expires: Date.now() + 3600000 };
+  await chamar('/action', { action: { type: 'bolao:criar', titulo: 'UFC 322' }, actor: ADMIN });
+  await chamar('/action', { action: { type: 'bolao:luta', a: 'Ellen', c: 'Claire' }, actor: ADMIN });
+  await chamar('/action', { action: { type: 'bolao:palpitar', escolhas: { l1: 1 } }, actor: zeca });
+
+  const dele = await (await chamar('/state', { actor: zeca })).json();
+  assert.equal(dele.bolao.titulo, 'UFC 322');
+  assert.deepEqual(dele.bolao.meuPalpite, { l1: 1 });
+  assert.equal(dele.bolao.participantes, 1);
+  // As estatísticas e o placar são do painel: não saem para quem palpita.
+  assert.equal(dele.bolaoEstatisticas, undefined);
+  assert.equal(dele.bolaoPlacar, undefined);
+  // E o palpite de um não vaza para o outro.
+  assert.equal(JSON.stringify(dele).includes('"999"'), false);
+
+  const dela = await (await chamar('/state', { actor: ADMIN })).json();
+  assert.equal(dela.bolaoEstatisticas.participantes, 1);
+  assert.equal(dela.bolaoEstatisticas.lutas[0].votosA, 1);
+  assert.ok(Array.isArray(dela.bolaoPlacar));
+});
