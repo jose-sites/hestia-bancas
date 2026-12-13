@@ -10,7 +10,7 @@ import { premiarNoDiscord } from './premiado.js';
 import { COMPASSO, atualizarAoVivo, proximaEdicao } from './aovivo.js';
 import {
   adicionarLuta, campeoes, criarBolao, estatisticas, fechar, marcarResultado,
-  palpitar, palpiteDe, placar as placarBolao, removerLuta,
+  palpitar, palpiteDe, placar as placarBolao, removerLuta, trocarCard,
 } from './bolao.js';
 import { confirmarCodigo, desvincular, discordDe, limparPendentes } from './vinculo.js';
 import { mandarNoCanal } from './discord.js';
@@ -313,6 +313,7 @@ function comandoBolao(state, action, actor, now) {
   if (!b) throw new Error('Não há bolão aberto.');
   const passos = {
     'bolao:luta': () => adicionarLuta(b, action),
+    'bolao:card': () => trocarCard(b, action.texto),
     'bolao:tirarluta': () => removerLuta(b, action.lutaId),
     'bolao:resultado': () => marcarResultado(b, action.lutaId, action.resultado),
     'bolao:fechar': () => fechar(b, action.fechado !== false),

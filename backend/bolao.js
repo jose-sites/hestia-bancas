@@ -46,6 +46,44 @@ export function adicionarLuta(b, { a, c }) {
   return { luta };
 }
 
+// Card colado de uma vez: uma luta por linha, "A x B". Aceita x, vs, versus e
+// travessão, porque é o que vem colado de post e de story.
+export function lerCard(texto) {
+  const linhas = String(texto || '').split(/\r?\n/);
+  const lutas = [];
+  const recusadas = [];
+  for (const bruta of linhas) {
+    const linha = bruta.trim();
+    if (!linha) continue;
+    // Tira numeração de lista ("1." / "3)" / "- ") que vem junto do post.
+    const limpa = linha.replace(/^\s*\d+\s*[.)\]-]\s*/, '').replace(/^[-•*]\s*/, '');
+    const partes = limpa.split(/\s+(?:x|vs\.?|versus|×|—|–)\s+/i);
+    if (partes.length !== 2 || !partes[0].trim() || !partes[1].trim()) {
+      recusadas.push(linha);
+      continue;
+    }
+    lutas.push({ a: partes[0].trim(), c: partes[1].trim() });
+  }
+  return { lutas, recusadas };
+}
+
+// Põe o card inteiro no lugar do que estava. Trocar o card zera os palpites:
+// palpite feito sobre outro card não quer dizer nada.
+export function trocarCard(b, texto) {
+  if (!b) return { erro: 'Não há bolão aberto.' };
+  const { lutas, recusadas } = lerCard(texto);
+  if (!lutas.length) {
+    return { erro: 'Não achei nenhuma luta. Uma por linha, assim: Ellen x Clara' };
+  }
+  if (lutas.length > MAX_LUTAS) return { erro: `No máximo ${MAX_LUTAS} lutas.` };
+  b.lutas = lutas.map((l, i) => ({
+    id: 'l' + (i + 1), n: i + 1, a: limpo(l.a), c: limpo(l.c), resultado: 0,
+  }));
+  const tinhaPalpite = Object.keys(b.palpites).length;
+  b.palpites = {};
+  return { lutas: b.lutas, recusadas, zerou: tinhaPalpite };
+}
+
 export function removerLuta(b, lutaId) {
   if (!b) return { erro: 'Não há bolão aberto.' };
   const antes = b.lutas.length;

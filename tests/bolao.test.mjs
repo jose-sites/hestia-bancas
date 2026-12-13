@@ -257,3 +257,43 @@ test('/bolao riscado quando a luta já saiu', async () => {
   assert.ok(d.includes('**Ellen** ✅'));
   assert.ok(d.includes('~~Claire~~'));
 });
+
+// ------------------------------------------------------- card colado
+
+test('o card colado aceita x, vs, versus e travessão, e numeração de lista', async () => {
+  const { lerCard } = await import('../backend/bolao.js');
+  const { lutas, recusadas } = lerCard(`1. Pitchula x GordãoNS
+2) Snopey vs Meikod
+- Shark versus Thimagro
+Muriloso × InsiderGX
+Tio Sam – Kosky
+
+linha torta`);
+  assert.deepEqual(lutas.map(l => `${l.a}/${l.c}`), [
+    'Pitchula/GordãoNS', 'Snopey/Meikod', 'Shark/Thimagro', 'Muriloso/InsiderGX', 'Tio Sam/Kosky',
+  ]);
+  // Linha que não dá para entender é devolvida, não vira luta pela metade.
+  assert.deepEqual(recusadas, ['linha torta']);
+});
+
+test('trocar o card zera os palpites, porque palpite de outro card não vale', async () => {
+  const { trocarCard } = await import('../backend/bolao.js');
+  const b = cardDeTres();
+  palpitar(b, ZECA, { l1: 1, l2: 1, l3: 1 });
+  const r = trocarCard(b, 'Shark x Thimagro\nEllen x Clara');
+  assert.equal(r.zerou, 1);
+  assert.equal(b.lutas.length, 2);
+  assert.deepEqual(b.lutas.map(l => l.id), ['l1', 'l2']);
+  assert.deepEqual(b.palpites, {});
+  assert.equal(b.lutas[0].a, 'Shark');
+});
+
+test('card colado vazio ou sem separador explica o formato', async () => {
+  const { trocarCard } = await import('../backend/bolao.js');
+  const b = cardDeTres();
+  for (const texto of ['', '   ', 'só um nome\noutro nome']) {
+    const r = trocarCard(b, texto);
+    assert.match(r.erro, /Ellen x Clara/, 'texto: ' + JSON.stringify(texto));
+  }
+  assert.equal(b.lutas.length, 3, 'e não mexe no card que estava de pé');
+});
