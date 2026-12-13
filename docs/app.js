@@ -992,6 +992,7 @@ function renderPanel() {
       field(form, 'Título', 'titulo', { placeholder: 'UFC 322' });
       field(form, 'Começa em', 'quando', { type: 'datetime-local', required: false });
       field(form, 'Prêmio', 'premio', { required: false, placeholder: 'Banca de R$ 30' });
+      field(form, 'Canal do Discord', 'canal', { required: false, placeholder: 'ID do canal onde cai cada palpite' });
       const criar = create('button', 'Criar bolão', 'button primary');
       criar.type = 'submit';
       form.append(criar);
@@ -1003,6 +1004,7 @@ function renderPanel() {
           type: 'bolao:criar',
           titulo: String(d.get('titulo') || '').trim(),
           premio: String(d.get('premio') || '').trim(),
+          canal: String(d.get('canal') || '').trim(),
           quando: quando ? new Date(quando).getTime() : 0,
         }, criar);
       });
@@ -1077,6 +1079,23 @@ function renderPanel() {
         addForm.reset();
       });
       bolaoBox.append(addForm);
+
+      const canalForm = create('form', undefined, 'panel-form');
+      field(canalForm, 'Canal do Discord', 'canal', {
+        required: false,
+        placeholder: b.canal || 'ID do canal onde cai cada palpite',
+      });
+      const canalBtn = create('button', b.canal ? 'Trocar o canal' : 'Ligar o canal', 'button');
+      canalBtn.type = 'submit';
+      canalForm.append(canalBtn);
+      canalForm.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        perform({ type: 'bolao:canal', canal: String(new FormData(canalForm).get('canal') || '') }, canalBtn);
+      });
+      bolaoBox.append(canalForm);
+      if (b.canal) {
+        bolaoBox.append(create('p', 'Cada palpite salvo cai nesse canal na hora.', 'muted note'));
+      }
 
       const acoes = create('div', undefined, 'manage-row');
       acoes.append(button(b.aberto ? 'Fechar palpites' : 'Reabrir palpites',
