@@ -19,6 +19,7 @@ import {
 import { fatosDaCorrida, narracaoSemIA } from './narracao.js';
 import { CARGO_PADRAO } from './premiado.js';
 import { abrirAoVivo } from './aovivo.js';
+import { estatisticas, palpiteDe } from './bolao.js';
 import { desvincular, gerarCodigo, twitchDe } from './vinculo.js';
 import {
   TIPOS, abrirTicket, atualizarMensagem, cartaoDoTicket, decidirTicket,
@@ -52,6 +53,7 @@ export function listaDeComandos() {
     },
     { name: 'meustickets', description: 'Os tickets que você abriu e como estão', type: 1 },
     { name: 'narrar', description: 'Como foi a última corrida, contado em duas frases', type: 1 },
+    { name: 'bolao', description: 'O card da luta, o prêmio e onde palpitar', type: 1 },
     { name: 'vincular', description: 'Liga sua conta do Discord com a da Twitch', type: 1 },
     { name: 'desvincular', description: 'Desfaz o vínculo com a sua conta da Twitch', type: 1 },
     { name: 'live', description: 'A live está no ar? Link da Twitch', type: 1 },
@@ -583,6 +585,53 @@ async function comandoDeCargo(state, interacao, opcoes) {
   return aviso('Não conheço esse subcomando.');
 }
 
+// ------------------------------------------------------------------- bolão
+
+function cartaoBolao(state, usuario) {
+  const b = state.bolao;
+  if (!b || !b.lutas.length) {
+    return cartao({
+      titulo: '🥊 Nenhum bolão rolando', state,
+      texto: 'Quando tiver luta, o card aparece aqui.',
+    });
+  }
+  const est = estatisticas(b);
+  const meu = usuario?.id ? palpiteDe(b, twitchDe(state, usuario.id)) : null;
+
+  // O card inteiro, com a escolha da pessoa marcada quando ela já palpitou.
+  const linhas = b.lutas.map(l => {
+    const escolha = meu?.escolhas?.[l.id];
+    const marca = (lado, nome) => {
+      if (l.resultado) return l.resultado === lado ? `**${nome}** ✅` : `~~${nome}~~`;
+      return escolha === lado ? `**${nome}**` : nome;
+    };
+    return `\`${String(l.n).padStart(2)}\` ${marca(1, l.a)} × ${marca(2, l.c)}`;
+  });
+
+  const campos = [
+    { name: 'Palpites', value: String(est.participantes), inline: true },
+    { name: 'Card inteiro', value: String(est.completos), inline: true },
+  ];
+  if (b.premio) campos.push({ name: 'Prêmio', value: b.premio, inline: true });
+  if (!meu) {
+    campos.push({
+      name: 'Como palpitar',
+      value: `Entra no [site](${linkDoSite(state)}) com a Twitch e escolhe quem ganha cada luta.`,
+    });
+  }
+
+  return cartao({
+    titulo: '🥊 ' + b.titulo, publico: !meu, state,
+    cor: b.aberto ? COR.rosa : COR.ouro,
+    link: linkDoSite(state),
+    texto: linhas.join('\n'),
+    campos,
+    rodape: meu
+      ? (b.aberto ? 'seu palpite está em negrito · dá para trocar até fechar' : 'seu palpite está em negrito')
+      : (b.aberto ? 'palpites abertos' : 'palpites fechados'),
+  });
+}
+
 // ----------------------------------------------------------------- vínculo
 
 // O código vai só para quem pediu: SO_PARA_VOCE. Código no canal aberto
@@ -772,6 +821,7 @@ export async function responderInteracao(state, interacao, opcoes = {}) {
       return formulario(TIPOS[args.tipo] ? args.tipo : 'feedback');
     }
     case 'meustickets': return cartaoMeusTickets(state, usuario);
+    case 'bolao': return cartaoBolao(state, usuario);
     case 'narrar': return cartaoNarracao(state);
     case 'vincular': return cartaoVincular(state, usuario);
     case 'desvincular': {
