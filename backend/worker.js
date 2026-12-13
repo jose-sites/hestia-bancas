@@ -401,7 +401,12 @@ async function discord(request, env) {
   }
   let interacao;
   try { interacao = JSON.parse(cru); } catch { return new Response('corpo inválido', { status: 400 }); }
-  await roomRequest(env, 'discord-marcar', { ruim: false }).catch(() => {});
+  await roomRequest(env, 'discord-marcar', {
+    ruim: false,
+    // O nome do comando é a pista que mais falta quando algo não acontece:
+    // separa "o /corrida nunca chegou" de "chegou e não fez nada".
+    comando: interacao?.data?.name || ('tipo ' + interacao?.type),
+  }).catch(() => {});
   return roomRequest(env, 'discord-interacao', { interacao });
 }
 
@@ -593,10 +598,32 @@ export class Giro {
         ultimaInteracao: d.ultimaInteracao || 0,
         ultimaAssinaturaRuim: d.assinaturaRuimEm || 0,
         interacoes: d.contaInteracoes || 0,
+        // Daqui para baixo é para responder de longe "a corrida está passando
+        // no Discord?". Sem isto só dá para saber abrindo o Discord dele.
+        ultimoComando: d.ultimoComando || '',
+        corrida: (() => {
+          const dyn = state.dynamics;
+          if (!dyn) return { existe: false };
+          return {
+            existe: true, jogo: dyn.game, fase: dyn.phase,
+            volta: dyn.corrida?.volta || 0,
+            faseDaVolta: dyn.corrida?.fase || '',
+            naPista: (dyn.players || []).length,
+            fimDaFase: dyn.corrida?.fim || 0,
+          };
+        })(),
+        aoVivo: {
+          aberta: Boolean(state.aoVivo?.mensagem),
+          canal: state.aoVivo?.canal || '',
+          proximaEdicao: state.aoVivo?.proximo || 0,
+        },
+        despertador: await (this.storage.getAlarm?.() ?? Promise.resolve(null)) || 0,
+        agora: now,
       });
     }
     if (path === '/discord-marcar') {
       state.discord ||= {};
+      if (corpo.comando) state.discord.ultimoComando = String(corpo.comando).slice(0, 40);
       if (corpo.ruim) state.discord.assinaturaRuimEm = now;
       else {
         state.discord.ultimaInteracao = now;

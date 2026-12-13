@@ -369,3 +369,35 @@ test('sala sem suporte a despertador continua funcionando', async () => {
   const r = await chamar('/state', {});
   assert.equal(r.status, 200);
 });
+
+test('o diagnóstico conta se a corrida está passando no Discord', async () => {
+  const { chamar, storage } = salaComDespertador(corridaNoEstado(12));
+  const estado = storage.leEstado();
+  estado.discord = { appId: 'a', publicKey: 'p', token: 't', guildId: 'g', canalAvisos: 'c' };
+  estado.aoVivo = { canal: 'c-live', mensagem: 'msg-1', dynId: estado.dynamics.id, em: 1, proximo: 2 };
+  storage.gravaEstado(estado);
+
+  const saude = await (await chamar('/discord-saude', {})).json();
+  assert.equal(saude.corrida.existe, true);
+  assert.equal(saude.corrida.fase, 'running');
+  assert.equal(saude.corrida.jogo, 'corrida');
+  assert.equal(saude.corrida.naPista, 12);
+  assert.equal(saude.aoVivo.aberta, true);
+  assert.equal(saude.aoVivo.canal, 'c-live');
+  assert.ok(saude.agora > 0);
+});
+
+test('o diagnóstico diz quando não tem corrida nem transmissão', async () => {
+  const { chamar } = salaComDespertador({ round: null, prizes: [], history: [], dynamics: null });
+  const saude = await (await chamar('/discord-saude', {})).json();
+  assert.equal(saude.corrida.existe, false);
+  assert.equal(saude.aoVivo.aberta, false);
+});
+
+test('o diagnóstico guarda qual foi o último comando', async () => {
+  const { chamar, storage } = salaComDespertador({ round: null, prizes: [], history: [] });
+  await chamar('/discord-marcar', { ruim: false, comando: 'corrida' });
+  assert.equal(storage.leEstado().discord.ultimoComando, 'corrida');
+  const saude = await (await chamar('/discord-saude', {})).json();
+  assert.equal(saude.ultimoComando, 'corrida');
+});
