@@ -13,6 +13,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Giro } from '../backend/worker.js';
+import { dynamicsCommand } from '../docs/dynamics.js';
+
+const DONA = { id: 'a1', name: 'Hestia', login: 'hestiafps_', admin: true };
+const dynamicsCommandReal = (state, action, agora) =>
+  dynamicsCommand(state, action, DONA, agora);
 
 // SQLite de mentira, só com o que a sala usa: uma tabela chave-valor para o
 // estado e uma lista de marcas de sessão.
@@ -262,4 +267,105 @@ test('o painel diz se a pessoa está vinculada, sem contar o id do Discord', asy
   assert.equal(view.meuVinculo.nome, 'Zeca#1');
   // O id do Discord não precisa sair do Worker para a tela funcionar.
   assert.equal(JSON.stringify(view).includes('d-77'), false);
+});
+
+// ------------------------------------------- despertador da sala
+
+// O motivo de existirem: a corrida parava na janela entre as voltas até
+// alguém abrir o site de novo. O Durable Object não tem relógio próprio — ele
+// só anda quando recebe um pedido. Com o celular da Hestia em outro app, nada
+// batia na sala e a corrida ficava congelada, como se precisasse ser liberada
+// à mão.
+
+function salaComDespertador(estadoInicial) {
+  const storage = armazenamentoFalso();
+  let alarme = null;
+  storage.setAlarm = async (quando) => { alarme = quando; };
+  storage.getAlarm = async () => alarme;
+  storage.deleteAlarm = async () => { alarme = null; };
+  const sala = new Giro({ storage });
+  if (estadoInicial) storage.gravaEstado(estadoInicial);
+  return {
+    sala, storage,
+    alarme: () => alarme,
+    chamar: (caminho, corpo = {}) => sala.fetch(new Request('https://internal' + caminho, {
+      method: 'POST', body: JSON.stringify(corpo),
+    })),
+  };
+}
+
+function corridaNoEstado(quantos = 12) {
+  const base = { round: { id: 'r1', phase: 'closed', skipped: [],
+    people: Array.from({ length: quantos }, (_, i) => ({ id: 'p' + i, name: 'Pessoa ' + (i + 1) })) },
+    prizes: [], history: [], dynamics: null };
+  const agora = Date.now();
+  for (const t of [{ type: 'dyn:criar', game: 'corrida', lanes: quantos }, { type: 'dyn:sortear' }, { type: 'dyn:comecar' }]) {
+    dynamicsCommandReal(base, t, agora);
+  }
+  return base;
+}
+
+test('com corrida rolando a sala marca o despertador', async () => {
+  const { chamar, alarme, storage } = salaComDespertador(corridaNoEstado());
+  await chamar('/state', {});
+  const fim = storage.leEstado().dynamics.corrida.fim;
+  assert.ok(alarme(), 'nenhum despertador marcado: a corrida ia congelar');
+  assert.ok(alarme() <= fim + 1000, 'o despertador tem que tocar no fim da fase');
+});
+
+test('o despertador faz a volta virar sem ninguém pedir', async () => {
+  const inicial = corridaNoEstado();
+  const { sala, storage, alarme } = salaComDespertador(inicial);
+  await sala.fetch(new Request('https://internal/state', { method: 'POST', body: '{}' }));
+  const antes = storage.leEstado().dynamics.corrida;
+  assert.equal(antes.fase, 'correndo');
+
+  // Ninguém abre o site, ninguém manda comando. Só o despertador toca.
+  let guarda = 0;
+  while (storage.leEstado().dynamics.corrida.fase === 'correndo' && guarda++ < 50) {
+    const estado = storage.leEstado();
+    estado.dynamics.corrida.fim = Date.now() - 1;
+    storage.gravaEstado(estado);
+    await sala.alarm();
+  }
+  const depois = storage.leEstado().dynamics.corrida;
+  assert.notEqual(depois.fase, 'correndo', 'a fase não avançou sozinha');
+  assert.ok(alarme(), 'e remarca para a fase seguinte');
+});
+
+test('o despertador leva a corrida até o pódio sozinho', async () => {
+  const { sala, storage } = salaComDespertador(corridaNoEstado());
+  await sala.fetch(new Request('https://internal/state', { method: 'POST', body: '{}' }));
+  let guarda = 0;
+  while (storage.leEstado().dynamics.phase === 'running' && guarda++ < 200) {
+    const estado = storage.leEstado();
+    if (estado.dynamics.corrida) estado.dynamics.corrida.fim = Date.now() - 1;
+    storage.gravaEstado(estado);
+    await sala.alarm();
+  }
+  const dyn = storage.leEstado().dynamics;
+  assert.equal(dyn.phase, 'done', 'a corrida não chegou ao fim sozinha');
+  assert.ok(dyn.winners.length, 'e com pódio');
+});
+
+test('sem corrida rolando o despertador fica desligado', async () => {
+  const { chamar, alarme } = salaComDespertador({ round: null, prizes: [], history: [], dynamics: null });
+  await chamar('/state', {});
+  assert.equal(alarme(), null, 'alarme marcado sem nada a fazer gasta à toa');
+});
+
+test('despertador tocando sem nada gravado não derruba a sala', async () => {
+  const { sala } = salaComDespertador();
+  await sala.alarm();
+  const { sala: outra, storage } = salaComDespertador();
+  storage.gravaEstado('{isso nao e json');
+  await outra.alarm();
+});
+
+test('sala sem suporte a despertador continua funcionando', async () => {
+  // Armazenamento velho, sem setAlarm: a sala volta a andar quando alguém a
+  // procura, como antes, em vez de estourar.
+  const { chamar } = novaSala(corridaNoEstado());
+  const r = await chamar('/state', {});
+  assert.equal(r.status, 200);
 });

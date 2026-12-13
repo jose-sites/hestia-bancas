@@ -98,8 +98,11 @@ test('/corrida descreve a pista que está rolando', async () => {
       corrida: { volta: 2, voltas: 3, fase: 'janela' }, config: { voltas: 3 },
     },
   });
+  // Sem bot configurado não há transmissão para abrir, então vem o cartão
+  // informativo — e ele diz o motivo em vez de ficar calado.
   const { embed } = await cartaoDe(await responderInteracao(s, comum('corrida')));
   assert.match(embed.title, /Corrida de Cavalos/);
+  assert.match(embed.description, /não consegui abrir a transmissão/);
   assert.equal(embed.fields.find(f => f.name === 'Na pista').value, '12');
   assert.equal(embed.fields.find(f => f.name === 'Volta').value, '2/3');
   assert.match(embed.fields.find(f => f.name === 'Agora').value, /janela de lama/);

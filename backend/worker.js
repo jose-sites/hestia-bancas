@@ -7,6 +7,7 @@ import { listaDeComandos, responderInteracao } from './bot.js';
 import { avisosPendentes } from './avisos.js';
 import { narrar } from './narracao.js';
 import { premiarNoDiscord } from './premiado.js';
+import { COMPASSO, atualizarAoVivo, proximaEdicao } from './aovivo.js';
 import { confirmarCodigo, desvincular, discordDe, limparPendentes } from './vinculo.js';
 import { mandarNoCanal } from './discord.js';
 
@@ -478,6 +479,20 @@ export default {
   },
 };
 
+// Quando a sala precisa acordar sozinha. Pega o prazo mais perto entre o fim
+// da fase da corrida e a próxima edição da mensagem ao vivo. Zero quer dizer
+// que não há nada a fazer e o despertador pode ficar desligado.
+function quandoAcordar(state, now) {
+  const prazos = [];
+  const dyn = state.dynamics;
+  if (dyn?.phase === 'running' && dyn.corrida?.fim) prazos.push(dyn.corrida.fim);
+  const edicao = proximaEdicao(state);
+  if (edicao) prazos.push(edicao);
+  if (!prazos.length) return 0;
+  // Nunca antes de meio segundo: alarme no passado vira laço apertado.
+  return Math.max(now + 500, Math.min(...prazos));
+}
+
 export class Giro {
   constructor(ctx) {
     this.storage = ctx.storage;
@@ -486,6 +501,49 @@ export class Giro {
     this.storage.sql.exec('CREATE INDEX IF NOT EXISTS session_marks_exp ON session_marks(expires)');
     this.storage.sql.exec('CREATE TABLE IF NOT EXISTS referrals (viewer_id TEXT PRIMARY KEY, viewer_login TEXT NOT NULL, viewer_name TEXT NOT NULL, referrer_id TEXT NOT NULL, referrer_login TEXT NOT NULL, referrer_name TEXT NOT NULL, created_at INTEGER NOT NULL)');
     this.storage.sql.exec('CREATE INDEX IF NOT EXISTS referrals_referrer ON referrals(referrer_id)');
+  }
+
+  // Marca o despertador para o próximo prazo. setAlarm troca o anterior, então
+  // chamar isto a cada gravação mantém sempre um só alarme pendente.
+  async agendar(state, now = Date.now()) {
+    if (!this.storage.setAlarm) return 0;
+    const quando = quandoAcordar(state, now);
+    try {
+      if (!quando) {
+        const atual = await this.storage.getAlarm?.();
+        if (atual) await this.storage.deleteAlarm?.();
+        return 0;
+      }
+      await this.storage.setAlarm(quando);
+      return quando;
+    } catch {
+      // Sem despertador a sala volta a andar só quando alguém a procura, que
+      // é como era antes. Não é motivo para derrubar o pedido em curso.
+      return 0;
+    }
+  }
+
+  // A sala acordando sozinha: avança a corrida, solta os avisos, reescreve a
+  // mensagem ao vivo e remarca o próximo toque.
+  async alarm() {
+    const sql = this.storage.sql;
+    const now = Date.now();
+    const guardado = sql.exec('SELECT value FROM room WHERE id = 1').toArray()[0]?.value;
+    if (!guardado) return;
+    let state;
+    try { state = JSON.parse(guardado); } catch { return; }
+
+    const andou = settleDynamics(state, now);
+    let avisou = false;
+    try { avisou = await soltarAvisos(state); } catch { /* aviso é extra */ }
+    let editou = false;
+    try { editou = (await atualizarAoVivo(state, { agora: now })).feito === true; }
+    catch { /* a transmissão é extra; a corrida andou de qualquer jeito */ }
+
+    if (andou || avisou || editou) {
+      sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
+    }
+    await this.agendar(state, now);
   }
 
   async fetch(request) {
@@ -620,6 +678,7 @@ export class Giro {
       const limpou = antesDePendentes !== Object.keys(state.vinculos?.pendentes || {}).length;
       if (andou || avisou || limpou) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
     }
+    await this.agendar(state, now);
     const view = snapshot(state, actor, now);
     view.dynamics = dynamicsSnapshot(state, actor, now, chaveObs || '');
     view.referralsEnabled = state.chatStatus === 'enabled' && state.referralsEnabled !== false;
