@@ -622,45 +622,6 @@ function renderBolao() {
   caixa.replaceChildren(lista, rodape);
 }
 
-let vinculoVersion;
-function renderVinculo() {
-  const v = data?.meuVinculo;
-  const chave = JSON.stringify(v || null);
-  if (chave === vinculoVersion) return;
-  vinculoVersion = chave;
-  const caixa = $('vinculo-caixa');
-  if (!v) { caixa.replaceChildren(); return; }
-
-  if (v.ligado) {
-    const linha = create('div', undefined, 'vinculo-ligado');
-    const texto = create('span');
-    texto.append(document.createTextNode('Ligado'), create('strong',
-      v.nome ? ' ao Discord de ' + v.nome : ' ao seu Discord'));
-    linha.append(texto, button('Desvincular',
-      (e) => perform({ type: 'vinculo:remover' }, e.currentTarget), 'ghost'));
-    caixa.replaceChildren(linha);
-    return;
-  }
-
-  const campo = create('input');
-  campo.type = 'text';
-  campo.maxLength = 8;
-  campo.placeholder = 'ABC123';
-  campo.autocomplete = 'off';
-  campo.spellcheck = false;
-  // Teclado do celular em maiúscula, que é como o código é mostrado.
-  campo.setAttribute('autocapitalize', 'characters');
-  campo.setAttribute('aria-label', 'Código do Discord');
-  const enviar = () => {
-    const codigo = campo.value.trim();
-    if (codigo.length < 4) { toast('Digita o código que o bot te deu no Discord.'); return; }
-    perform({ type: 'vinculo:confirmar', codigo });
-    campo.value = '';
-  };
-  campo.addEventListener('keydown', (e) => { if (e.key === 'Enter') enviar(); });
-  caixa.replaceChildren(campo, button('Vincular', enviar, 'primary'));
-}
-
 let deliveryContactVersion;
 function renderDeliveryContacts() {
   const items = data?.myDeliveries || [];
@@ -1261,7 +1222,7 @@ function renderPanel() {
 function renderRoute() {
   const requested = location.hash === '#painel';
   const active = requested && panelAllowed();
-  const page = active ? 'painel' : ['premios', 'historico', 'dinamicas'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'inicio';
+  const page = active ? 'painel' : ['premios', 'historico', 'dinamicas', 'bolao'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'inicio';
   const panel = $('private-panel');
   const entering = active && panel.hidden;
   panel.hidden = !active;
@@ -1269,13 +1230,14 @@ function renderRoute() {
   $('inicio').hidden = page !== 'inicio';
   document.querySelector('.flow-strip').hidden = page !== 'inicio';
   $('my-deliveries').hidden = obs || !['inicio', 'premios'].includes(page) || !data?.myDeliveries?.length;
-  // Só aparece para quem entrou e só onde o bot existe: sem bot configurado
-  // não há código nenhum para digitar.
-  $('vinculo').hidden = obs || !['inicio', 'premios'].includes(page) || !data?.meuVinculo;
-  renderVinculo();
   // O bolão aparece para quem entrou, enquanto existir um. Depois de decidido
   // ele continua à mostra, porque é onde a pessoa confere o que acertou.
-  $('bolao').hidden = obs || !['inicio', 'premios'].includes(page) || !data?.bolao || !data?.viewer;
+  // Página própria. A aba só aparece quando existe bolão, para não ficar um
+  // menu morto no ar o ano inteiro.
+  const temBolao = Boolean(data?.bolao);
+  $('tab-bolao').hidden = obs || !temBolao;
+  if (temBolao && data.bolao.titulo) $('tab-bolao').textContent = data.bolao.titulo;
+  $('bolao').hidden = obs || page !== 'bolao' || !temBolao;
   renderBolao();
   $('my-referrals').hidden = obs || page !== 'inicio' || !data?.viewer;
   $('premios').hidden = page !== 'premios';
@@ -1303,8 +1265,21 @@ function renderRoute() {
 const dynamics = mountDynamics({ perform, toast,
   refreshPanel: () => { panelVersion = undefined; renderPanel(); } });
 
+let vinculoTentado = false;
+function vincularPeloLink() {
+  if (vinculoTentado || !data?.viewer) return;
+  const achou = /[#&?]vincular=([A-Za-z0-9]{4,10})/.exec(location.hash + location.search);
+  if (!achou) return;
+  vinculoTentado = true;
+  // Tira o código da barra antes de mandar: se a pessoa recarregar, não
+  // tenta de novo com um código que já foi queimado.
+  history.replaceState(null, '', location.pathname + location.search.replace(/[?&]vincular=[^&]*/, '') + '#inicio');
+  perform({ type: 'vinculo:confirmar', codigo: achou[1] });
+}
+
 function render() {
   renderRoute();
+  vincularPeloLink();
   renderRound();
   renderStage();
   dynamics.render(data, currentRoute, obs);

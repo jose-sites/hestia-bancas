@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=bolao-2">
-  <link rel="stylesheet" href="./dynamics.css?v=bolao-2">
-  <script src="./app.js?v=bolao-2" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=bolao-3">
+  <link rel="stylesheet" href="./dynamics.css?v=bolao-3">
+  <script src="./app.js?v=bolao-3" type="module"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="wrap nav">
       <a class="brand" href="#inicio"><img class="brand-logo" src="./logo.png" alt=""><span>HESTIA <em>BANCAS</em></span></a>
-      <nav aria-label="Menu principal"><a href="#inicio" data-tab="inicio">Roleta</a><a href="#dinamicas" data-tab="dinamicas">Dinâmicas</a><a href="#premios" data-tab="premios">Prêmios</a><a href="#historico" data-tab="historico">Histórico</a></nav>
+      <nav aria-label="Menu principal"><a href="#inicio" data-tab="inicio">Roleta</a><a href="#dinamicas" data-tab="dinamicas">Dinâmicas</a><a href="#bolao" data-tab="bolao" id="tab-bolao" hidden>Boxe do Yuri</a><a href="#premios" data-tab="premios">Prêmios</a><a href="#historico" data-tab="historico">Histórico</a></nav>
       <div class="nav-actions"><a href="#painel" id="panel-toggle" class="button quiet" hidden>Painel da live</a><button type="button" id="auth" class="button login">Entrar com Twitch</button></div>
     </div>
   </header>
@@ -82,11 +82,6 @@
       <div class="section-head"><div><span class="eyebrow">PALPITE</span><h2 id="bolao-heading">Bolão</h2></div>
         <p id="bolao-resumo"></p></div>
       <div id="bolao-card"></div>
-    </section>
-    <section id="vinculo" class="section" aria-labelledby="vinculo-heading" hidden>
-      <div class="section-head"><div><span class="eyebrow">SÓ VOCÊ VÊ</span><h2 id="vinculo-heading">Vincular Discord</h2></div>
-        <p>No Discord da live, manda <strong>/vincular</strong>. O bot te dá um código. Digita ele aqui.</p></div>
-      <div id="vinculo-caixa" class="vinculo-caixa"></div>
     </section>
     <section id="premios" class="section" aria-labelledby="prizes-heading">
       <div class="section-head"><div><span class="eyebrow">SEGUNDA ROLETA</span><h2 id="prizes-heading">O que tá valendo</h2></div><p>Os prêmios disponíveis e a chance de cada um no próximo giro.</p></div>
