@@ -68,25 +68,31 @@ test('escolha inventada é ignorada sem derrubar o resto', () => {
   assert.equal(palpiteDe(b, 'u2'), null);
 });
 
-test('dá para trocar o palpite enquanto está aberto, e conta a troca', () => {
+test('um envio por pessoa: o segundo é recusado e o primeiro fica', () => {
   const b = cardDeTres();
-  palpitar(b, ZECA, { l1: 1, l2: 1, l3: 1 });
-  palpitar(b, ZECA, { l1: 2, l2: 2, l3: 2 });
-  assert.deepEqual(palpiteDe(b, 'u1').escolhas, { l1: 2, l2: 2, l3: 2 });
-  assert.equal(palpiteDe(b, 'u1').trocou, 1);
-  assert.equal(Object.keys(b.palpites).length, 1, 'troca não cria um segundo palpite');
+  assert.ok(palpitar(b, ZECA, { l1: 1, l2: 1, l3: 1 }).palpite);
+  // Palpite que pode ser trocado durante a luta não é palpite: quem esperasse
+  // o primeiro round sairia na frente de quem jogou antes.
+  const segundo = palpitar(b, ZECA, { l1: 2, l2: 2, l3: 2 });
+  assert.match(segundo.erro, /já palpitou/);
+  assert.deepEqual(palpiteDe(b, 'u1').escolhas, { l1: 1, l2: 1, l3: 1 }, 'o primeiro é o que vale');
+  assert.equal(Object.keys(b.palpites).length, 1);
+  // E trava mesmo quem mandou o card pela metade: um envio é um envio.
+  palpitar(b, BRUNA, { l1: 1 });
+  assert.match(palpitar(b, BRUNA, { l1: 1, l2: 2, l3: 1 }).erro, /já palpitou/);
+  assert.deepEqual(palpiteDe(b, 'u2').escolhas, { l1: 1 });
 });
 
-test('fechado não entra nem troca palpite', () => {
+test('fechado não entra palpite novo', () => {
   const b = cardDeTres();
   palpitar(b, ZECA, { l1: 1 });
   fechar(b);
-  assert.match(palpitar(b, ZECA, { l1: 2 }).erro, /já fecharam/);
   assert.match(palpitar(b, BRUNA, { l1: 1 }).erro, /já fecharam/);
   assert.deepEqual(palpiteDe(b, 'u1').escolhas, { l1: 1 }, 'o que já estava fica');
-  // E reabrir volta a aceitar.
+  // Reabrir volta a aceitar quem ainda não jogou, mas não solta quem já jogou.
   fechar(b, false);
   assert.ok(palpitar(b, BRUNA, { l1: 1 }).palpite);
+  assert.match(palpitar(b, ZECA, { l1: 2 }).erro, /já palpitou/);
 });
 
 test('card sem luta não aceita palpite', () => {
