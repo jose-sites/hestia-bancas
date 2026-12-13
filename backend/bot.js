@@ -18,6 +18,7 @@ import {
 } from './discord.js';
 import { fatosDaCorrida, narracaoSemIA } from './narracao.js';
 import { CARGO_PADRAO } from './premiado.js';
+import { abrirAoVivo } from './aovivo.js';
 import { desvincular, gerarCodigo, twitchDe } from './vinculo.js';
 import {
   TIPOS, abrirTicket, atualizarMensagem, cartaoDoTicket, decidirTicket,
@@ -306,7 +307,7 @@ function cartaoPremios(state) {
   });
 }
 
-function cartaoCorrida(state) {
+async function cartaoCorrida(state, interacao, opcoes = {}) {
   const d = state.dynamics;
   if (!d || d.phase !== 'running' || !PISTAS.includes(d.game)) {
     return cartao({
@@ -316,6 +317,40 @@ function cartaoCorrida(state) {
   }
   const jogo = GAMES[d.game];
   const c = d.corrida || {};
+
+  // Com corrida rolando, abre a transmissão no canal: uma mensagem só, que o
+  // despertador reescreve a cada 4 s com o placar de agora.
+  const canal = interacao?.channel_id;
+  if (canal) {
+    const r = await abrirAoVivo(state, canal, { fetch: opcoes.fetch });
+    if (r.aberta) {
+      return cartao({
+        titulo: '🔴 Transmissão aberta', state, cor: COR.verde,
+        texto: 'O placar está logo acima e se atualiza sozinho até a corrida acabar.',
+      });
+    }
+    if (r.jaAberta) {
+      return cartao({
+        titulo: '🔴 Já está passando aqui', state, cor: COR.verde,
+        texto: `O placar ao vivo está [nesta mensagem](https://discord.com/channels/${interacao.guild_id}/${r.canal}/${r.mensagem}).`,
+      });
+    }
+    // Não deu para postar: cai no cartão de sempre, que pelo menos informa.
+    if (r.erro) {
+      return cartao({
+        titulo: '🏁 ' + jogo.nome, publico: true, state,
+        link: linkDoSite(state) + '#dinamicas',
+        miniatura: arte(state, SELO[d.game] || 'selo-cavalo.png'),
+        cor: d.game === 'lava' ? COR.lava : COR.rosa,
+        texto: `${jogo.resumo}\n\n*não consegui abrir a transmissão aqui: ${r.erro}*`,
+        campos: [
+          { name: 'Na pista', value: String((d.players || []).length), inline: true },
+          { name: 'Volta', value: `${c.volta || 1}/${c.voltas || d.config?.voltas || 3}`, inline: true },
+          { name: 'Agora', value: c.fase === 'janela' ? 'janela de ' + armaDe(d.game).nome : 'correndo', inline: true },
+        ],
+      });
+    }
+  }
   return cartao({
     titulo: '🏁 ' + jogo.nome, texto: jogo.resumo, publico: true, state,
     link: linkDoSite(state) + '#dinamicas',
@@ -695,7 +730,7 @@ export async function responderInteracao(state, interacao, opcoes = {}) {
   switch (nome) {
     case 'roleta': return cartaoRodada(state);
     case 'premios': return cartaoPremios(state);
-    case 'corrida': return cartaoCorrida(state);
+    case 'corrida': return cartaoCorrida(state, interacao, opcoes);
     case 'ganhadores': return cartaoGanhadores(state);
     case 'pistas': return cartaoPistas(state);
     case 'ajuda': return cartaoAjuda(state, interacao);
