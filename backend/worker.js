@@ -10,7 +10,7 @@ import { premiarNoDiscord } from './premiado.js';
 import { COMPASSO, atualizarAoVivo, proximaEdicao } from './aovivo.js';
 import {
   adicionarLuta, campeoes, criarBolao, estatisticas, fechar, marcarResultado,
-  cartaoDoPalpite, palpitar, palpiteDe, placar as placarBolao, removerLuta, trocarCard,
+  cartaoDoPalpite, editarBolao, palpitar, palpiteDe, placar as placarBolao, removerLuta, trocarCard,
 } from './bolao.js';
 import { confirmarCodigo, desvincular, discordDe, limparPendentes } from './vinculo.js';
 import { mandarNoCanal } from './discord.js';
@@ -329,6 +329,7 @@ async function comandoBolao(state, action, actor, now) {
   const passos = {
     'bolao:luta': () => adicionarLuta(b, action),
     'bolao:card': () => trocarCard(b, action.texto),
+    'bolao:editar': () => editarBolao(b, action),
     'bolao:canal': () => { b.canal = String(action.canal || '').replace(/\D/g, '').slice(0, 25); return { ok: true }; },
     'bolao:tirarluta': () => removerLuta(b, action.lutaId),
     'bolao:resultado': () => marcarResultado(b, action.lutaId, action.resultado),

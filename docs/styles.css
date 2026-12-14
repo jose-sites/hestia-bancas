@@ -350,3 +350,16 @@ body.obs .participant-details { display:none; }
 /* O aviso de lista vazia ocupava uma coluna da grade e ficava meia-largura
    torto no canto. Vazio ocupa a linha inteira. */
 .prize-list > .empty, .history > .empty { grid-column: 1 / -1; }
+
+
+/* Regras e termos. Texto para ler, então largura de leitura e respiro entre
+   os blocos; no celular é onde quase todo mundo vai abrir. */
+.termos { max-width:62ch; }
+.termos h3 { margin:1.6rem 0 .5rem; font-size:1.05rem; color:#faf1ff; }
+.termos h3:first-child { margin-top:0; }
+.termos ul { margin:0; padding-left:1.15rem; display:grid; gap:.42rem; }
+.termos li { color:var(--muted,#b9aace); line-height:1.5; }
+.termos strong { color:#f0e4ff; }
+.rodape-links { display:flex; gap:.4rem; flex-wrap:wrap; align-items:center; font-size:.88rem; }
+.rodape-links a { color:#d6a5ff; }
+footer { flex-wrap:wrap; gap:.5rem; }

@@ -85,6 +85,21 @@ export function trocarCard(b, texto) {
   return { lutas: b.lutas, recusadas, zerou: tinhaPalpite };
 }
 
+// Trocar o nome do bolão não é refazer o bolão. Sem isto, mudar "Boxe do
+// Yuri" para "Palmeiras x Flamengo" obrigava a apagar tudo e começar de novo,
+// levando os palpites junto.
+export function editarBolao(b, { titulo, premio, quando }) {
+  if (!b) return { erro: 'Não há bolão aberto.' };
+  if (titulo !== undefined) {
+    const novo = limpo(titulo, 80);
+    if (!novo) return { erro: 'O título não pode ficar vazio.' };
+    b.titulo = novo;
+  }
+  if (premio !== undefined) b.premio = limpo(premio, 60);
+  if (quando !== undefined) b.quando = Number(quando) || 0;
+  return { bolao: b };
+}
+
 export function removerLuta(b, lutaId) {
   if (!b) return { erro: 'Não há bolão aberto.' };
   const antes = b.lutas.length;

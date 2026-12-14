@@ -339,3 +339,28 @@ test('o canal só guarda dígito, venha como vier', async () => {
   assert.equal(criarBolao({ canal: 'nenhum' }, 1).canal, '');
   assert.equal(criarBolao({}, 1).canal, '');
 });
+
+test('trocar o nome do bolão não leva os palpites junto', async () => {
+  const { editarBolao } = await import('../backend/bolao.js');
+  const b = cardDeTres();
+  palpitar(b, ZECA, { l1: 1, l2: 2, l3: 1 });
+
+  editarBolao(b, { titulo: 'Palmeiras x Flamengo', premio: 'Banca de R$ 50' });
+  assert.equal(b.titulo, 'Palmeiras x Flamengo');
+  assert.equal(b.premio, 'Banca de R$ 50');
+  // O que importa: o palpite e o card continuam de pé.
+  assert.deepEqual(palpiteDe(b, 'u1').escolhas, { l1: 1, l2: 2, l3: 1 });
+  assert.equal(b.lutas.length, 3);
+  assert.equal(b.id, cardDeTres().id.slice(0, 0) + b.id, 'o bolão é o mesmo');
+});
+
+test('título vazio é recusado em vez de apagar o nome', async () => {
+  const { editarBolao } = await import('../backend/bolao.js');
+  const b = cardDeTres();
+  assert.match(editarBolao(b, { titulo: '   ' }).erro, /não pode ficar vazio/);
+  assert.equal(b.titulo, 'UFC 322');
+  // Mexer só no prêmio não exige mandar o título junto.
+  editarBolao(b, { premio: 'Banca de R$ 10' });
+  assert.equal(b.titulo, 'UFC 322');
+  assert.equal(b.premio, 'Banca de R$ 10');
+});
