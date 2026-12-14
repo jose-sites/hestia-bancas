@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   GAMES, GAME_IDS, META, armaDe, bananaFromChat, dynamicsCommand, dynamicsSnapshot,
-  ordemPorPosicao, rng, settleDynamics, simulateClimb, simulateLeg, simulateRace,
+  jogarBanana, ordemPorPosicao, rng, settleDynamics, simulateClimb, simulateLeg, simulateRace,
 } from '../docs/dynamics.js';
 
 const admin = { id: 'hestia', name: 'Hestia', login: 'hestiafps_', admin: true };
@@ -173,7 +173,8 @@ test('a corrida começa correndo a primeira volta, com todo mundo saindo do zero
 
 test('a janela de banana abre entre as voltas e fecha sozinha', () => {
   const state = baseState(10);
-  const now = correr(state, 8);
+  // O padrão agora corre direto; este teste é sobre a janela, então pede uma.
+  const now = correr(state, 8, { janelaSegundos: 20 });
   const cfg = state.dynamics.config;
   settleDynamics(state, now + cfg.voltaSegundos * 1000 + 10);
   assert.equal(state.dynamics.corrida.fase, 'janela');
@@ -183,9 +184,11 @@ test('a janela de banana abre entre as voltas e fecha sozinha', () => {
   assert.equal(state.dynamics.corrida.volta, 2);
 });
 
-// Leva a corrida até a janela aberta da volta 1.
+// Leva a corrida até a janela aberta da volta 1. O padrão agora corre direto,
+// então quem chama isto está testando a janela e precisa de uma.
 function ateAJanela(state, now) {
   const cfg = state.dynamics.config;
+  if (!cfg.janelaSegundos) cfg.janelaSegundos = 20;
   settleDynamics(state, now + cfg.voltaSegundos * 1000 + 10);
   assert.equal(state.dynamics.corrida.fase, 'janela');
   return now + cfg.voltaSegundos * 1000 + 10;
@@ -193,7 +196,7 @@ function ateAJanela(state, now) {
 
 test('só quem está correndo joga banana, e nunca em si mesmo', () => {
   const state = baseState(10);
-  const now = correr(state, 6);
+  const now = correr(state, 6, { janelaSegundos: 20 });
   const t = ateAJanela(state, now);
   const dyn = state.dynamics;
   const eu = dyn.players[0];
@@ -211,7 +214,7 @@ test('só quem está correndo joga banana, e nunca em si mesmo', () => {
 
 test('a banana só vale com a janela aberta', () => {
   const state = baseState(10);
-  const now = correr(state, 6);
+  const now = correr(state, 6, { janelaSegundos: 20 });
   const dyn = state.dynamics;
   const eu = dyn.players[0];
   assert.throws(() => act(state, 'banana', { alvo: dyn.players[1].numero },
@@ -391,7 +394,7 @@ test('o chat aceita a arma de cada pista', () => {
   for (const [game, palavra] of [['espacial', 'meteoro'], ['lava', 'pedra'], ['corrida', 'lama']]) {
     const state = baseState(12);
     const now = Date.now();
-    act(state, 'criar', { game, lanes: 8, voltas: 3, bananaMax: 0 }, admin, now);
+    act(state, 'criar', { game, lanes: 8, voltas: 3, bananaMax: 0, janelaSegundos: 20 }, admin, now);
     act(state, 'sortear', {}, admin, now);
     act(state, 'comecar', {}, admin, now);
     const t = now + state.dynamics.config.voltaSegundos * 1000 + 10;
@@ -440,7 +443,7 @@ test('quem a lava pegou para de andar e não pode mais jogar pedra', () => {
   const { state } = (() => {
     const st = baseState(14);
     let t = Date.now();
-    act(st, 'criar', { game: 'lava', lanes: 8, voltas: 3, podium: 3, bananaMax: 2 }, admin, t);
+    act(st, 'criar', { game: 'lava', lanes: 8, voltas: 3, podium: 3, bananaMax: 2, janelaSegundos: 20 }, admin, t);
     act(st, 'sortear', {}, admin, t);
     act(st, 'comecar', {}, admin, t);
     // Fecha a primeira volta: aí já tem gente eliminada.
@@ -633,4 +636,58 @@ test('a visão leva o que a tela precisa para montar a foto', () => {
   // quadro, e a foto dispara no motor sem aparecer para ninguém.
   assert.equal(view.config.fotoSegundos, state.dynamics.config.fotoSegundos);
   assert.equal(view.config.fotoMargem, state.dynamics.config.fotoMargem);
+});
+
+function salaCom(quantos, { game, janelaSegundos }) {
+  const state = baseState(quantos);
+  const agora = 1_000_000;
+  const act = (t, e = {}) => dynamicsCommand(state, { type: 'dyn:' + t, ...e }, admin, agora);
+  act('criar', { game, lanes: quantos, janelaSegundos });
+  act('sortear');
+  act('comecar');
+  return state;
+}
+
+test('sem pausa a corrida emenda as voltas e ninguém precisa clicar', () => {
+  // O que custava tempo em toda live: 20 s parados entre cada volta, duas
+  // vezes por corrida. Com janela 0 a volta emenda na seguinte.
+  for (const game of ['corrida', 'espacial', 'escalada', 'lava']) {
+    const state = salaCom(12, { game, janelaSegundos: 0 });
+    const dyn = state.dynamics;
+    let agora = 1_000_000, parado = 0, guarda = 0;
+    while (dyn.phase !== 'done' && guarda++ < 600) {
+      agora += 1000;
+      settleDynamics(state, agora);
+      if (dyn.corrida?.fase === 'janela') parado++;
+    }
+    assert.equal(dyn.phase, 'done', game + ' não terminou sozinha');
+    assert.equal(parado, 0, game + ' parou entre as voltas');
+    assert.equal(dyn.winners.length, 3, game + ' sem pódio');
+  }
+});
+
+test('sem pausa o chat joga durante a corrida, e vale na volta seguinte', () => {
+  const state = salaCom(12, { game: 'corrida', janelaSegundos: 0 });
+  const dyn = state.dynamics;
+  // Correndo: com janela 0 pode jogar.
+  assert.equal(dyn.corrida.fase, 'correndo');
+  jogarBanana(dyn, 0, dyn.players[1].numero, 1_000_100);
+  assert.equal(dyn.corrida.bananas[1], 1);
+
+  // O que foi jogado entra na volta seguinte, em vez de sumir na virada.
+  const voltaAntes = dyn.corrida.volta;
+  let agora = 1_000_000, guarda = 0;
+  while (dyn.corrida.volta === voltaAntes && guarda++ < 60) {
+    agora += 1000;
+    settleDynamics(state, agora);
+  }
+  assert.ok(dyn.corrida.volta > voltaAntes, 'a volta virou');
+  assert.equal(dyn.corrida.recebidasVolta[1], 1, 'a arma jogada na volta anterior valeu');
+});
+
+test('com pausa configurada, o chat só joga na janela, como era', () => {
+  const state = salaCom(12, { game: 'corrida', janelaSegundos: 20 });
+  const dyn = state.dynamics;
+  assert.equal(dyn.corrida.fase, 'correndo');
+  assert.throws(() => jogarBanana(dyn, 0, dyn.players[1].numero, 1_000_100), /janela/i);
 });

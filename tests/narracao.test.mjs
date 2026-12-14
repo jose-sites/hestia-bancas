@@ -42,8 +42,9 @@ function corridaCompleta(game, quantos, { seed = 7, jogadas = [] } = {}) {
   while (dyn.phase !== 'done' && guarda++ < 400) {
     agora += 1000;
     settleDynamics(state, agora);
-    // Durante a janela, joga a arma conforme o roteiro do teste.
-    if (dyn.corrida?.fase === 'janela') {
+    // Joga a arma conforme o roteiro do teste. Sem pausa entre as voltas, que
+    // é o padrão agora, isso acontece durante a corrida.
+    if (dyn.corrida?.fase === 'janela' || dyn.corrida?.fase === 'correndo') {
       for (const [de, alvo] of jogadas) {
         const numero = dyn.players[alvo]?.numero;
         try { jogarBanana(dyn, de, numero, agora); } catch { /* janela cheia ou alvo fora */ }

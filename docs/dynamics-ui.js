@@ -872,7 +872,7 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       const barraCheia = caixa.querySelector('.dyn-bar i');
       if (barraCheia) {
         barraCheia.style.width =
-          Math.max(0, Math.min(100, restante / ((dyn.config.janelaSegundos || 20) * 1000) * 100)) + '%';
+          Math.max(0, Math.min(100, restante / (Math.max(1, dyn.config.janelaSegundos || 0) * 1000) * 100)) + '%';
       }
       return;
     }
@@ -958,7 +958,8 @@ export function mountDynamics({ perform, toast, refreshPanel }) {
       if (PISTAS.includes(escolha)) {
         campo('Voltas', 'voltas', { type: 'number', min: 1, max: 10, value: 3 });
         campo('Segundos por volta', 'voltaSegundos', { type: 'number', min: 3, max: 60, value: 8 });
-        campo('Janela entre voltas (s)', 'janelaSegundos', { type: 'number', min: 5, max: 120, value: 20 });
+        campo('Pausa entre voltas (s) — 0 corre direto', 'janelaSegundos',
+          { type: 'number', min: 0, max: 120, value: 0 });
         campo(escolha === 'corrida' ? 'Lamas por janela' : 'Bananas por janela',
           'bananaMax', { type: 'number', min: 0, max: 50, value: 3 });
       }

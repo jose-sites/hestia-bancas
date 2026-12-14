@@ -244,7 +244,7 @@ function defaultConfig(game) {
     podium: 3,
     lanes: GAMES[game]?.defaultSeats || 15, passos: game === 'escalada' ? 200 : 220, cobrancas: 5,
     // Corrida e escalada: voltas, janela de banana entre elas e teto por janela.
-    voltas: 3, voltaSegundos: 8, janelaSegundos: 20, bananaMax: 3, bananaEfeito: 0.11,
+    voltas: 3, voltaSegundos: 8, janelaSegundos: 0, bananaMax: 3, bananaEfeito: 0.11,
     // Chegada apertada segura o resultado alguns segundos na foto da linha.
     fotoSegundos: 6, fotoMargem: 0.9,
     eliminaUltimo: GAMES[game]?.eliminaUltimo === true,
@@ -312,13 +312,22 @@ export function settleDynamics(state, now = Date.now()) {
         c.liderancas ||= [];
         c.liderancas.push(ordemPorPosicao(dyn.seed, c.posicao, c.chegada)
           .filter(i => !c.eliminados.includes(i))[0] ?? -1);
+        const janela = dyn.config.janelaSegundos || 0;
         c.fase = 'janela';
         c.inicio = c.fim;
-        c.fim = c.inicio + dyn.config.janelaSegundos * 1000;
-        c.bananas = dyn.players.map(() => 0);
-        c.jogadas = dyn.players.map(() => 0);
-        dyn.log.unshift({ at: now,
-          text: `Fim da volta ${c.volta}. Janela de ${armaDe(game).nome} aberta.` });
+        c.fim = c.inicio + janela * 1000;
+        if (janela > 0) {
+          // Com janela, a corrida para e o chat joga agora. O que foi jogado
+          // antes já valeu na volta que acabou.
+          c.bananas = dyn.players.map(() => 0);
+          c.jogadas = dyn.players.map(() => 0);
+          dyn.log.unshift({ at: now,
+            text: `Fim da volta ${c.volta}. Janela de ${armaDe(game).nome} aberta.` });
+        } else {
+          // Sem janela, a volta emenda na seguinte e o que o chat jogou
+          // durante a volta entra nela. Zerar aqui perderia tudo.
+          dyn.log.unshift({ at: now, text: `Fim da volta ${c.volta}.` });
+        }
         dyn.marcaDeMudanca = now;
         continue;
       }
@@ -377,7 +386,11 @@ function finishDynamic(dyn, ordem, now) {
 // para a regra ser exatamente a mesma nos dois caminhos.
 export function jogarBanana(dyn, de, alvoNumero, now = Date.now()) {
   const c = dyn.corrida;
-  require(c?.fase === 'janela', 'A janela de banana está fechada.');
+  const semJanela = (dyn.config?.janelaSegundos || 0) <= 0;
+  // Com janela, só na janela. Sem janela, durante a corrida: o que for jogado
+  // numa volta entra na volta seguinte.
+  require(c?.fase === 'janela' || (semJanela && c?.fase === 'correndo'),
+    semJanela ? 'A corrida já acabou.' : 'A janela de banana está fechada.');
   const arma = armaDe(dyn.game);
   const numero = Number(alvoNumero);
   const para = dyn.players.findIndex(p => p.numero === numero);
@@ -389,7 +402,7 @@ export function jogarBanana(dyn, de, alvoNumero, now = Date.now()) {
   }
   const teto = dyn.config.bananaMax || 0;
   require(teto === 0 || c.jogadas[de] < teto,
-    `Você já jogou ${teto === 1 ? `${arma.artigo} ${arma.nome}` : `as suas ${teto} ${arma.plural}`} desta janela.`);
+    `Você já jogou ${teto === 1 ? `${arma.artigo} ${arma.nome}` : `as suas ${teto} ${arma.plural}`} desta volta.`);
   c.jogadas[de] += 1;
   c.bananas[para] += 1;
   c.totalJogadas ||= dyn.players.map(() => 0);
@@ -453,7 +466,7 @@ export function dynamicsCommand(state, action, actor, now = Date.now()) {
     if (action.lanes !== undefined) config.lanes = integer(action.lanes, 2, 30, 'Participantes');
     if (action.voltas !== undefined) config.voltas = integer(action.voltas, 1, 10, 'Voltas');
     if (action.voltaSegundos !== undefined) config.voltaSegundos = integer(action.voltaSegundos, 3, 60, 'Duração da volta');
-    if (action.janelaSegundos !== undefined) config.janelaSegundos = integer(action.janelaSegundos, 5, 120, 'Janela de banana');
+    if (action.janelaSegundos !== undefined) config.janelaSegundos = integer(action.janelaSegundos, 0, 120, 'Janela de banana');
     if (action.bananaMax !== undefined) config.bananaMax = integer(action.bananaMax, 0, 50, 'Bananas por janela');
     config.premios = Array.isArray(action.premios)
       ? action.premios.slice(0, 10).map(p => String(p ?? '').trim().slice(0, 60))
