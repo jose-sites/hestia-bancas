@@ -14,6 +14,7 @@ import {
 } from './bolao.js';
 import { confirmarCodigo, desvincular, discordDe, limparPendentes } from './vinculo.js';
 import { mandarNoCanal } from './discord.js';
+import { depoisDoResultado } from './faxina.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -337,6 +338,13 @@ async function comandoBolao(state, action, actor, now) {
   if (!passo) throw new Error('Ação de bolão desconhecida.');
   const r = passo();
   if (r?.erro) throw new Error(r.erro);
+
+  // Luta decidida: apaga do canal o cartão de quem caiu e anuncia quem
+  // sobrou. Falhar aqui não pode desfazer o resultado, que já está gravado.
+  if (action.type === 'bolao:resultado' && r?.luta?.resultado) {
+    try { await depoisDoResultado(state, r.luta); }
+    catch { /* o resultado vale mesmo sem a faxina */ }
+  }
   return r;
 }
 
