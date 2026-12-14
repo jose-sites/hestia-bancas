@@ -225,7 +225,15 @@ export async function perguntarIA(state, pedido, opcoes = {}) {
         signal: opcoes.signal,
       });
     } catch {
-      // Rede caiu ou estourou o tempo: castigo curto e vai para a próxima.
+      // Prazo estourado é do pedido inteiro, não desta chave. Sem esta saída,
+      // um único corte de 6 s derrubava as cinco: a primeira falha de verdade
+      // e as outras quatro estouram na hora, porque o sinal já está cortado,
+      // e todas ficam de castigo sem nunca terem sido ouvidas.
+      if (opcoes.signal?.aborted) {
+        ia.ultimoErro = 'tempo esgotado';
+        return null;
+      }
+      // Rede caiu: castigo curto e vai para a próxima.
       castigar(ia, i, 'falha', agora);
       continue;
     }
@@ -245,7 +253,11 @@ export async function perguntarIA(state, pedido, opcoes = {}) {
     }
     let dados;
     try { dados = await resposta.json(); }
-    catch { castigar(ia, i, 'falha', agora); continue; }
+    catch {
+      if (opcoes.signal?.aborted) { ia.ultimoErro = 'tempo esgotado'; return null; }
+      castigar(ia, i, 'falha', agora);
+      continue;
+    }
     const texto = dados?.choices?.[0]?.message?.content;
     if (typeof texto !== 'string' || !texto.trim()) {
       castigar(ia, i, 'falha', agora);

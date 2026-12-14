@@ -265,3 +265,48 @@ test('posição vazia no meio não desloca o provedor das outras', async () => {
   assert.equal(r.chave, 2);
   assert.ok(endereco.includes('generativelanguage.googleapis.com'));
 });
+
+test('prazo estourado para o pedido inteiro, não queima as outras chaves', async () => {
+  // A narração corta em 6 s. Sem esta saída, a primeira chave falha de
+  // verdade e as outras quatro estouram na hora, porque o sinal já está
+  // cortado — e as cinco ficavam de castigo sem nunca terem sido ouvidas.
+  const state = { iaChaves: ['k1', 'k2', 'k3', 'k4', 'k5'] };
+  const ctrl = new AbortController();
+  let tentativas = 0;
+  const buscar = async (url, init) => {
+    tentativas++;
+    if (init.signal?.aborted) { const e = new Error('abortada'); e.name = 'AbortError'; throw e; }
+    ctrl.abort();
+    const e = new Error('abortada'); e.name = 'AbortError'; throw e;
+  };
+  const r = await perguntarIA(state, { mensagens: [{ role: 'user', content: 'oi' }] },
+    { fetch: buscar, signal: ctrl.signal });
+
+  assert.equal(r, null);
+  assert.equal(tentativas, 1, 'não adianta tentar as outras com o sinal já cortado');
+  assert.equal(Object.keys(state.ia.castigo).length, 0, 'nenhuma chave merece castigo por um prazo do pedido');
+  assert.match(state.ia.ultimoErro, /tempo esgotado/);
+});
+
+test('rede caindo de verdade continua revezando as chaves', async () => {
+  // O contrário do teste acima: sem sinal cortado, falha é da chave mesmo.
+  const state = { iaChaves: ['k1', 'k2', 'k3'] };
+  let tentativas = 0;
+  const r = await perguntarIA(state, { mensagens: [] },
+    { fetch: async () => { tentativas++; throw new Error('rede caiu'); } });
+  assert.equal(r, null);
+  assert.equal(tentativas, 3, 'tem que tentar todas antes de desistir');
+  assert.equal(Object.keys(state.ia.castigo).length, 3);
+});
+
+test('corte no meio da leitura do corpo também não castiga', async () => {
+  const state = { iaChaves: ['k1', 'k2'] };
+  const ctrl = new AbortController();
+  const buscar = async () => ({
+    ok: true, status: 200,
+    json: async () => { ctrl.abort(); const e = new Error('abortada'); e.name = 'AbortError'; throw e; },
+  });
+  const r = await perguntarIA(state, { mensagens: [] }, { fetch: buscar, signal: ctrl.signal });
+  assert.equal(r, null);
+  assert.equal(Object.keys(state.ia.castigo).length, 0);
+});

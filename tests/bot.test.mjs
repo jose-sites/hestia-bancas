@@ -441,3 +441,40 @@ test('a lista de comandos está bem formada para o Discord', () => {
     }
   }
 });
+
+test('data que não existe é recusada em vez de virar outro dia', () => {
+  // Date.UTC transborda calado: 31/02 virava 3 de março, e o sorteio ia para
+  // outra data sem ninguém ver.
+  const agora = Date.UTC(2026, 11, 14, 15, 0);
+  for (const entrada of ['31/02 10:00', '30/02 10:00', '31/04 10:00', '31/06 10:00', '32/01 10:00']) {
+    assert.equal(lerQuando(entrada, agora), null, entrada + ' devia ser recusada');
+  }
+  // E as que existem continuam passando.
+  assert.ok(lerQuando('28/02 10:00', agora));
+  assert.ok(lerQuando('31/01 10:00', agora));
+  assert.ok(lerQuando('29/02 10:00', Date.UTC(2027, 11, 1)), '2028 é bissexto');
+});
+
+test('dia e mês sem ano que já passaram vão para o ano que vem', () => {
+  // Em dezembro, "01/01 10:00" é o Ano-Novo que vem. Antes nascia vencido.
+  const agora = Date.UTC(2026, 11, 14, 15, 0);
+  const anoNovo = lerQuando('01/01 10:00', agora);
+  assert.ok(anoNovo > agora, 'não pode agendar para trás');
+  assert.equal(new Date(anoNovo).getUTCFullYear(), 2027);
+
+  // Data ainda por vir neste ano fica neste ano.
+  const natal = lerQuando('25/12 20:00', agora);
+  assert.equal(new Date(natal).getUTCFullYear(), 2026);
+
+  // Ano escrito à mão manda, mesmo no passado: quem escreveu sabe o que quis.
+  const comAno = lerQuando('01/01/2026 10:00', agora);
+  assert.equal(new Date(comAno).getUTCFullYear(), 2026);
+});
+
+test('só a hora continua indo para amanhã quando já passou', () => {
+  const agora = Date.UTC(2026, 11, 14, 15, 0);  // 12:00 em Brasília
+  const maisTarde = lerQuando('18:00', agora);
+  const jaPassou = lerQuando('09:00', agora);
+  assert.ok(maisTarde > agora && maisTarde - agora < 86400000, 'hoje mais tarde');
+  assert.ok(jaPassou > agora && jaPassou - agora < 86400000, 'amanhã de manhã');
+});
