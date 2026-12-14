@@ -200,6 +200,8 @@ async function perform(action, trigger) {
     if (action.type === 'vinculo:confirmar') toast('Discord vinculado! Agora o cargo do prêmio chega sozinho.');
     if (action.type === 'vinculo:remover') toast('Vínculo desfeito.');
     if (action.type === 'bolao:palpitar') toast('Palpite enviado! Agora é esperar as lutas.');
+    if (action.type === 'bolao:editar') toast('Bolão renomeado.');
+    if (action.type === 'bolao:apagar') toast('Bolão apagado.');
   } catch (error) {
     // A linha de erro fica no topo do painel, e o painel é comprido: no
     // celular, quem está lá embaixo não vê nada acontecer. O aviso flutuante
@@ -1058,6 +1060,21 @@ function renderPanel() {
         }
       }
 
+      // Trocar o nome sem refazer o bolão, que levaria os palpites junto.
+      const editar = create('form', undefined, 'panel-form');
+      field(editar, 'Título', 'titulo', { value: b.titulo, placeholder: 'Palmeiras x Flamengo' });
+      field(editar, 'Prêmio', 'premio', { required: false, value: b.premio || '' });
+      const editarBtn = create('button', 'Salvar título e prêmio', 'button');
+      editarBtn.type = 'submit';
+      editar.append(editarBtn);
+      editar.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const d = new FormData(editar);
+        perform({ type: 'bolao:editar',
+          titulo: String(d.get('titulo') || ''), premio: String(d.get('premio') || '') }, editarBtn);
+      });
+      bolaoBox.append(editar);
+
       // Colar o card inteiro: é o caminho rápido quando o card sai num post e
       // a luta começa em minutos.
       const colar = create('form', undefined, 'panel-form');
@@ -1255,7 +1272,7 @@ function renderPanel() {
 function renderRoute() {
   const requested = location.hash === '#painel';
   const active = requested && panelAllowed();
-  const page = active ? 'painel' : ['premios', 'historico', 'dinamicas', 'bolao'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'inicio';
+  const page = active ? 'painel' : ['premios', 'historico', 'dinamicas', 'bolao', 'regras'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'inicio';
   const panel = $('private-panel');
   const entering = active && panel.hidden;
   panel.hidden = !active;
@@ -1274,6 +1291,7 @@ function renderRoute() {
   renderBolao();
   $('my-referrals').hidden = obs || page !== 'inicio' || !data?.viewer;
   $('premios').hidden = page !== 'premios';
+  $('regras').hidden = page !== 'regras';
   $('historico').hidden = page !== 'historico';
   $('dinamicas').hidden = page !== 'dinamicas';
   if (page !== currentRoute) {

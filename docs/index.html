@@ -12,9 +12,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=sempausa-1">
-  <link rel="stylesheet" href="./dynamics.css?v=sempausa-1">
-  <script src="./app.js?v=sempausa-1" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=regras-1">
+  <link rel="stylesheet" href="./dynamics.css?v=regras-1">
+  <script src="./app.js?v=regras-1" type="module"></script>
 </head>
 <body>
   <header class="topbar">
@@ -115,7 +115,73 @@
       <div class="dyn-podium" id="dyn-podium" hidden></div>
       <div class="dyn-log" id="dyn-log" aria-label="Últimas jogadas" hidden></div>
     </section>
-    <footer><span><b>HESTIA BANCAS</b> · @hestiafps_</span><span id="mode-label" class="muted"></span></footer>
+    <section id="regras" class="section" aria-labelledby="regras-heading" hidden>
+      <div class="section-head"><div><span class="eyebrow">O COMBINADO</span><h2 id="regras-heading">Regras e termos</h2></div>
+        <p>Tudo que vale por aqui, escrito. Se algo não estiver nesta página, pergunta antes de supor.</p></div>
+      <div class="termos">
+        <h3>Quem pode participar</h3>
+        <ul>
+          <li>É preciso ter <strong>18 anos ou mais</strong>. Prêmio em banca é crédito de aposta, e aposta no Brasil é só para maiores de idade. Menor de idade não participa, nem recebe.</li>
+          <li>É preciso entrar com a conta da Twitch. Uma pessoa, uma conta: contas repetidas da mesma pessoa são tiradas da rodada.</li>
+          <li>A participação é <strong>gratuita</strong>. Ninguém precisa depositar, comprar ou pagar nada para entrar em sorteio, dinâmica ou bolão.</li>
+        </ul>
+
+        <h3>Como o sorteio funciona</h3>
+        <ul>
+          <li>O sorteio e as dinâmicas usam número aleatório gerado no servidor. O resultado é o mesmo que aparece na tela da live.</li>
+          <li>Quem é sorteado tem um tempo para confirmar na tela. Sem confirmação dentro do prazo, a vez passa para outra pessoa.</li>
+          <li>Entrou na roleta, entrou nas pistas. As dinâmicas usam quem está na rodada.</li>
+        </ul>
+
+        <h3>Bolão</h3>
+        <ul>
+          <li>Palpitar é de graça e <strong>vale um envio por pessoa</strong>. Depois de enviar, não dá para trocar.</li>
+          <li>Leva o prêmio quem acertar <strong>todas</strong> as disputas do card. Card enviado pela metade não concorre.</li>
+          <li>Se mais de uma pessoa acertar tudo, o prêmio é dividido ou sorteado entre elas, e a Hestia diz qual na hora.</li>
+          <li>Se ninguém acertar tudo, o prêmio pode acumular ou não sair. A Hestia avisa antes de fechar os palpites.</li>
+          <li>Disputa cancelada, adiada ou sem resultado sai da conta: o card passa a valer pelas que aconteceram.</li>
+          <li>As porcentagens mostradas são <strong>como o público palpitou</strong>, não a chance real de alguém ganhar.</li>
+        </ul>
+
+        <h3>Prêmios</h3>
+        <ul>
+          <li>O prêmio é o que está escrito na rodada. Não há troca por dinheiro, por PIX nem por outro prêmio.</li>
+          <li>O prêmio é pessoal e não passa para outra pessoa.</li>
+          <li>A entrega é combinada com a Hestia depois do sorteio, pelos canais da live.</li>
+          <li>Prêmio não reclamado em até <strong>7 dias</strong> volta para a casa e pode ser sorteado de novo.</li>
+        </ul>
+
+        <h3>Conduta</h3>
+        <ul>
+          <li>Tentar burlar, usar robô, criar conta repetida ou forçar o sistema tira a pessoa da rodada e pode tirar do servidor.</li>
+          <li>Ofensa, assédio e discurso de ódio no chat ou no Discord tiram a pessoa na hora, com prêmio ou sem.</li>
+          <li>A Hestia pode cancelar ou refazer uma rodada quando houver falha técnica, e avisa quando isso acontecer.</li>
+        </ul>
+
+        <h3>Seus dados</h3>
+        <ul>
+          <li>Guardamos o que a Twitch devolve no login: nome de usuário, identificador e foto. Nada de senha — a senha fica com a Twitch e nunca passa por aqui.</li>
+          <li>Quem vincula o Discord tem também o identificador do Discord guardado, só para dar cargo e achar a pessoa no servidor.</li>
+          <li>Esses dados servem para rodar sorteio, dinâmica, bolão e entrega. Não são vendidos nem repassados.</li>
+          <li>Para apagar seus dados, é só pedir pela live ou pelo ticket do Discord.</li>
+        </ul>
+
+        <h3>Jogo responsável</h3>
+        <ul>
+          <li>Banca é entretenimento, não fonte de renda. Aposta tem risco de perda e não existe método que garanta ganho.</li>
+          <li>Nunca aposte dinheiro que faz falta, e não tente recuperar perda apostando mais.</li>
+          <li>Se o jogo estiver atrapalhando sua vida, procure ajuda. O <a href="https://www.cvv.org.br" target="_blank" rel="noopener">CVV</a> atende de graça pelo <strong>188</strong>, 24 horas.</li>
+        </ul>
+
+        <h3>O resto</h3>
+        <ul>
+          <li>Este site é da Hestia Bancas e <strong>não tem ligação com Twitch, Discord, Kick</strong> nem com nenhuma casa de aposta.</li>
+          <li>As regras podem mudar. Mudança vale para as rodadas seguintes, nunca para uma rodada já em andamento.</li>
+          <li>Dúvida ou reclamação: abre um ticket no Discord pelo botão do canal, que chega direto na Hestia.</li>
+        </ul>
+      </div>
+    </section>
+    <footer><span><b>HESTIA BANCAS</b> · @hestiafps_</span><span class="rodape-links"><a href="#regras">Regras e termos</a> · <span class="muted">+18 · participação gratuita</span></span><span id="mode-label" class="muted"></span></footer>
     </div>
     <section id="private-panel" class="private-panel" aria-labelledby="panel-title" hidden>
       <div class="panel-hero"><div><p class="eyebrow" id="panel-kicker">@HESTIAFPS_</p><h1 id="panel-title" tabindex="-1">Painel da live</h1></div><a href="#inicio" class="button quiet">Voltar para as roletas</a></div>
