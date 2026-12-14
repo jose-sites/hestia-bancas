@@ -12,15 +12,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=regras-1">
-  <link rel="stylesheet" href="./dynamics.css?v=regras-1">
-  <script src="./app.js?v=regras-1" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=perfil-1">
+  <link rel="stylesheet" href="./dynamics.css?v=perfil-1">
+  <script src="./app.js?v=perfil-1" type="module"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="wrap nav">
       <a class="brand" href="#inicio"><img class="brand-logo" src="./logo.png" alt=""><span>HESTIA <em>BANCAS</em></span></a>
-      <nav aria-label="Menu principal"><a href="#inicio" data-tab="inicio">Roleta</a><a href="#dinamicas" data-tab="dinamicas">Dinâmicas</a><a href="#bolao" data-tab="bolao" id="tab-bolao" hidden>Boxe do Yuri</a><a href="#premios" data-tab="premios">Prêmios</a></nav>
+      <nav aria-label="Menu principal"><a href="#inicio" data-tab="inicio">Roleta</a><a href="#dinamicas" data-tab="dinamicas">Dinâmicas</a><a href="#perfil" data-tab="perfil" id="tab-perfil" hidden>Meu perfil</a><a href="#bolao" data-tab="bolao" id="tab-bolao" hidden>Bolão</a><a href="#premios" data-tab="premios">Prêmios</a></nav>
       <div class="nav-actions"><a href="#painel" id="panel-toggle" class="button quiet" hidden>Painel da live</a><button type="button" id="auth" class="button login">Entrar com Twitch</button></div>
     </div>
   </header>
@@ -114,6 +114,11 @@
       <div id="dyn-me" hidden></div>
       <div class="dyn-podium" id="dyn-podium" hidden></div>
       <div class="dyn-log" id="dyn-log" aria-label="Últimas jogadas" hidden></div>
+    </section>
+    <section id="perfil" class="section" aria-labelledby="perfil-heading" hidden>
+      <div class="section-head"><div><span class="eyebrow">SÓ VOCÊ VÊ</span><h2 id="perfil-heading">Meu perfil</h2></div>
+        <p id="perfil-resumo"></p></div>
+      <div id="perfil-corpo"></div>
     </section>
     <section id="regras" class="section" aria-labelledby="regras-heading" hidden>
       <div class="section-head"><div><span class="eyebrow">O COMBINADO</span><h2 id="regras-heading">Regras e termos</h2></div>

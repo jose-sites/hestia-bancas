@@ -363,3 +363,19 @@ body.obs .participant-details { display:none; }
 .rodape-links { display:flex; gap:.4rem; flex-wrap:wrap; align-items:center; font-size:.88rem; }
 .rodape-links a { color:#d6a5ff; }
 footer { flex-wrap:wrap; gap:.5rem; }
+
+
+/* Perfil. Cartões de número grande, que é o que a pessoa abre para ver. */
+.perfil-topo { display:flex; gap:1rem; align-items:center; flex-wrap:wrap; margin-bottom:1.2rem; }
+.perfil-topo img { width:64px; height:64px; border-radius:50%; object-fit:cover; background:#463063; }
+.perfil-nivel { flex:1 1 15rem; min-width:0; }
+.perfil-nivel strong { font-size:1.3rem; color:#faf1ff; display:block; }
+.perfil-barra { height:.6rem; border-radius:.3rem; background:rgba(255,255,255,.08); overflow:hidden; margin:.45rem 0 .3rem; }
+.perfil-barra span { display:block; height:100%; background:linear-gradient(90deg,#bd91ff,#88efdb); }
+.perfil-numeros { display:grid; grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr)); gap:.7rem; }
+.perfil-num { background:#1b1327; border:1px solid var(--line,#46315d); border-radius:13px; padding:.9rem 1rem; }
+.perfil-num b { display:block; font-size:1.9rem; color:#faf1ff; line-height:1.1; }
+.perfil-num span { font-size:.85rem; color:var(--muted,#b9aace); }
+.perfil-lista { margin-top:1.3rem; display:grid; gap:.45rem; }
+.perfil-lista .manage-row { border-bottom:1px solid #76539655; }
+.rank-eu { color:#88efdb; font-weight:700; }

@@ -15,6 +15,7 @@ import {
 import { confirmarCodigo, desvincular, discordDe, limparPendentes } from './vinculo.js';
 import { mandarNoCanal } from './discord.js';
 import { depoisDoResultado } from './faxina.js';
+import { contarMensagem, perfilDe, ranking } from './perfil.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -220,7 +221,14 @@ async function eventsub(request, env) {
   }
   const response = await roomRequest(env, 'chat-message', { eventId: id, chatterId: payload.event.chatter_user_id,
     channelId: payload.event.broadcaster_user_id, sentAt, ownerId: env.TWITCH_OWNER_ID,
-    text, viewer, referrer });
+    text, viewer, referrer,
+    // Vai em toda mensagem, não só quando tem indicação: é com isto que o
+    // nível de quem acompanha é contado.
+    quemFalou: {
+      id: event.chatter_user_id,
+      login: event.chatter_user_login,
+      name: event.chatter_user_name,
+    } });
   return response.ok ? new Response(null, { status: 204 }) : response;
 }
 
@@ -711,6 +719,10 @@ export class Giro {
       const key = 'event:' + eventId;
       if (sql.exec('SELECT id FROM session_marks WHERE id = ?', key).toArray().length) return json({ ok: true, duplicate: true });
       sql.exec('INSERT INTO session_marks (id, expires) VALUES (?, ?)', key, now + 600000);
+      // Depois da trava de evento repetido: a Twitch reenvia o mesmo evento
+      // quando não recebe o 204, e isso contaria mensagem a mais.
+      const contou = corpo.quemFalou?.id === chatterId
+        ? Boolean(contarMensagem(state, corpo.quemFalou, now)) : false;
       const confirmed = confirmFromChat(state, chatterId, channelId, sentAt, ownerId, now);
       const captured = captureEmailFromChat(state, chatterId, channelId, text, ownerId, now);
       // "!banana 7" no chat vale o mesmo que o botão do site. O resultado do
@@ -723,7 +735,7 @@ export class Giro {
         sql.exec('INSERT OR IGNORE INTO referrals (viewer_id, viewer_login, viewer_name, referrer_id, referrer_login, referrer_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
           viewer.id, viewer.login.toLowerCase(), viewer.name, referrer.id, referrer.login.toLowerCase(), referrer.name, now);
       }
-      if (confirmed || captured || banana || avancou) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
+      if (confirmed || captured || banana || avancou || contou) sql.exec('INSERT OR REPLACE INTO room (id, value) VALUES (1, ?)', JSON.stringify(state));
       return json({ ok: true, confirmed, captured, banana });
     }
     // Ações das dinâmicas usam o prefixo dyn: e vão para o motor próprio.
@@ -788,6 +800,8 @@ export class Giro {
           view.bolaoCampeoes = campeoes(state.bolao);
         }
       }
+      view.perfil = perfilDe(state, actor);
+      view.ranking = ranking(state, 10);
       const meuDiscord = discordDe(state, actor.id);
       view.meuVinculo = meuDiscord
         ? { ligado: true, nome: state.vinculos?.porTwitch?.[actor.id]?.discordNome || '' }

@@ -40,8 +40,11 @@ function armazenamentoFalso() {
         if (q.startsWith('SELECT ID FROM SESSION_MARKS')) {
           return { toArray: () => (marcas.has(params[0]) ? [{ id: params[0] }] : []) };
         }
-        if (q.startsWith('INSERT OR IGNORE INTO SESSION_MARKS')) {
-          marcas.set(params[0], params[1]);
+        // Vale para 'INSERT INTO' e para 'INSERT OR IGNORE INTO': o Worker usa
+        // as duas formas, e guardar só uma delas deixava a trava de evento
+        // repetido passar batida no teste.
+        if (q.startsWith('INSERT INTO SESSION_MARKS') || q.startsWith('INSERT OR IGNORE INTO SESSION_MARKS')) {
+          if (!marcas.has(params[0])) marcas.set(params[0], params[1]);
           return { toArray: () => [] };
         }
         if (q.startsWith('DELETE') || q.startsWith('SELECT')) return { toArray: () => [] };
@@ -527,4 +530,37 @@ test('pela sala, o segundo palpite da mesma pessoa é recusado', async () => {
   assert.equal(segundo.status, 409);
   assert.match((await segundo.json()).error, /já palpitou/);
   assert.deepEqual(storage.leEstado().bolao.palpites['999'].escolhas, { l1: 1, l2: 1 });
+});
+
+test('mensagem do chat conta nível, e evento repetido não conta duas vezes', async () => {
+  const { chamar, storage } = salaComDespertador({ round: null, prizes: [], history: [] });
+  const base = {
+    channelId: '42', ownerId: '42', sentAt: Date.now(), text: 'oi galera',
+    chatterId: '999', quemFalou: { id: '999', login: 'zeca', name: 'Zeca' },
+  };
+  await chamar('/chat-message', { ...base, eventId: 'e1' });
+  await chamar('/chat-message', { ...base, eventId: 'e2', text: 'vamo' });
+  assert.equal(storage.leEstado().pontos.pessoas['999'].msgs, 2);
+
+  // A Twitch reenvia o mesmo evento quando não recebe o 204.
+  await chamar('/chat-message', { ...base, eventId: 'e2', text: 'vamo' });
+  assert.equal(storage.leEstado().pontos.pessoas['999'].msgs, 2, 'evento repetido não conta');
+});
+
+test('o perfil sai na vista de quem entrou, e não vaza para quem não entrou', async () => {
+  const { chamar } = salaComDespertador({ round: null, prizes: [], history: [] });
+  const zeca = { id: '999', login: 'zeca', name: 'Zeca', sessionId: 's9', expires: Date.now() + 3600000 };
+  await chamar('/chat-message', {
+    eventId: 'e1', channelId: '42', ownerId: '42', sentAt: Date.now(), text: 'oi',
+    chatterId: '999', quemFalou: { id: '999', login: 'zeca', name: 'Zeca' },
+  });
+
+  const dele = await (await chamar('/state', { actor: zeca })).json();
+  assert.equal(dele.perfil.nivel.nivel, 1);
+  assert.equal(dele.perfil.nivel.mensagens, 1);
+  assert.ok(Array.isArray(dele.ranking));
+
+  const deslogado = await (await chamar('/state', {})).json();
+  assert.ok(!deslogado.perfil, 'sem sessão não há perfil');
+  assert.ok(!deslogado.ranking, 'nem ranking');
 });

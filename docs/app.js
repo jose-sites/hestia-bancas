@@ -554,6 +554,92 @@ function renderPublic() {
 
 // As escolhas em curso vivem aqui até a pessoa salvar, para ela poder tocar
 // nas lutas na ordem que quiser sem mandar um pedido por toque.
+let perfilVersion;
+function renderPerfil() {
+  const p = data?.perfil;
+  const chave = JSON.stringify([p, data?.ranking]);
+  if (chave === perfilVersion) return;
+  perfilVersion = chave;
+  const corpo = $('perfil-corpo');
+  if (!p) { corpo.replaceChildren(); return; }
+
+  const n = p.nivel;
+  $('perfil-resumo').textContent = n.nivel
+    ? `Nível ${n.nivel} · ${n.titulo}`
+    : 'Fala no chat da live que o seu nível começa a contar.';
+
+  // Topo: quem é, que nível e quanto falta para o próximo.
+  const topo = create('div', undefined, 'perfil-topo');
+  if (p.avatar) {
+    const foto = create('img');
+    foto.src = p.avatar;
+    foto.alt = '';
+    topo.append(foto);
+  }
+  const lado = create('div', undefined, 'perfil-nivel');
+  lado.append(create('strong', p.nome || p.login || 'você'));
+  const barra = create('div', undefined, 'perfil-barra');
+  const cheio = create('span');
+  cheio.style.width = n.progresso + '%';
+  barra.append(cheio);
+  lado.append(barra);
+  lado.append(create('span', n.proximo
+    ? `${n.mensagens} mensagens no chat · faltam ${n.falta} para o nível ${n.proximo.nivel}`
+    : `${n.mensagens} mensagens no chat · nível máximo`, 'muted note'));
+  topo.append(lado);
+
+  // Números grandes: é o que a pessoa abre o perfil para ver.
+  const numeros = create('div', undefined, 'perfil-numeros');
+  const num = (valor, rotulo) => {
+    const cx = create('div', undefined, 'perfil-num');
+    cx.append(create('b', String(valor)), create('span', rotulo));
+    return cx;
+  };
+  numeros.append(num(p.bancas, p.bancas === 1 ? 'banca ganha' : 'bancas ganhas'));
+  numeros.append(num(n.nivel, 'nível'));
+  if (p.bolao) numeros.append(num(`${p.bolao.acertos}/${p.bolao.decididas}`, 'acertos no bolão'));
+
+  corpo.replaceChildren(topo, numeros);
+
+  // Situação de agora, que muda durante a live.
+  const avisos = [];
+  if (p.naRodada) avisos.push('Você está na rodada de agora.');
+  if (p.bolao) {
+    avisos.push(p.bolao.vivo
+      ? `No ${p.bolao.titulo}, você ainda não errou nenhuma.`
+      : `No ${p.bolao.titulo}: ${p.bolao.acertos} certas, ${p.bolao.erros} erradas.`);
+  }
+  if (!p.discordLigado) avisos.push('Discord não vinculado. Manda /vincular no servidor para receber cargo quando ganhar.');
+  for (const texto of avisos) corpo.append(create('p', texto, 'muted note'));
+
+  if (p.premios.length) {
+    const lista = create('div', undefined, 'perfil-lista');
+    lista.append(create('h3', 'Seus prêmios'));
+    for (const premio of p.premios) {
+      const linha = create('div', undefined, 'manage-row');
+      linha.append(create('span', premio.prize || 'prêmio'),
+        create('span', premio.entregue ? 'entregue' : 'a caminho',
+          premio.entregue ? 'muted' : 'delivery'));
+      lista.append(linha);
+    }
+    corpo.append(lista);
+  }
+
+  const rank = data?.ranking || [];
+  if (rank.length) {
+    const lista = create('div', undefined, 'perfil-lista');
+    lista.append(create('h3', 'Quem mais aparece na live'));
+    for (const r of rank) {
+      const linha = create('div', undefined, 'manage-row');
+      const nome = create('span', `${r.posicao}. ${r.nome}`);
+      if (data?.viewer && String(r.id) === String(data.viewer.id)) nome.className = 'rank-eu';
+      linha.append(nome, create('span', `nível ${r.nivel} · ${r.titulo}`, 'muted'));
+      lista.append(linha);
+    }
+    corpo.append(lista);
+  }
+}
+
 let bolaoEscolhas = null;
 let bolaoVersion;
 
@@ -1272,7 +1358,7 @@ function renderPanel() {
 function renderRoute() {
   const requested = location.hash === '#painel';
   const active = requested && panelAllowed();
-  const page = active ? 'painel' : ['premios', 'historico', 'dinamicas', 'bolao', 'regras'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'inicio';
+  const page = active ? 'painel' : ['premios', 'historico', 'dinamicas', 'bolao', 'regras', 'perfil'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'inicio';
   const panel = $('private-panel');
   const entering = active && panel.hidden;
   panel.hidden = !active;
@@ -1292,6 +1378,10 @@ function renderRoute() {
   $('my-referrals').hidden = obs || page !== 'inicio' || !data?.viewer;
   $('premios').hidden = page !== 'premios';
   $('regras').hidden = page !== 'regras';
+  // A aba do perfil só existe para quem entrou: sem conta não há perfil.
+  $('tab-perfil').hidden = obs || !data?.perfil;
+  $('perfil').hidden = obs || page !== 'perfil' || !data?.perfil;
+  renderPerfil();
   $('historico').hidden = page !== 'historico';
   $('dinamicas').hidden = page !== 'dinamicas';
   if (page !== currentRoute) {
