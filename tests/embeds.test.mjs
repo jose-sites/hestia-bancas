@@ -123,7 +123,8 @@ test('todo cartão sai com a marca, cor, rodapé e hora', async () => {
   const sala = salaCheia();
   // aviso() e feito() saem sem a linha da marca de propósito: são respostas
   // curtas de confirmação, e a assinatura ocuparia mais espaço que o recado.
-  const semMarca = ['abrir', 'fechar', 'cancelar', 'canal', 'sair', 'agendar', 'tickets', 'narracao', 'cargopremio', 'desvincular'];
+  const semMarca = ['abrir', 'fechar', 'cancelar', 'canal', 'sair', 'agendar', 'tickets', 'narracao', 'cargopremio', 'desvincular',
+    'painel', 'aquiosbolao', 'aquiosavisos'];
   for (const c of listaDeComandos()) {
     if (c.name === 'cargo') continue;
     const e = await embedDe(sala, c.name);

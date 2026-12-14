@@ -110,6 +110,49 @@ export function cartaoDoTicket(ticket, { comBotoes = false, estado } = {}) {
   };
 }
 
+// ------------------------------------------------------- painel de botão
+
+// A mensagem fixa que mora no canal. Em vez de a pessoa ter que lembrar de um
+// comando, ela abre a lista e escolhe. É uma mensagem só, que fica lá.
+export function painelDeTickets(state, { titulo, texto } = {}) {
+  return {
+    embeds: [{
+      author: { name: 'Hestia Bancas', url: state?.siteUrl || 'https://hestiafps.fun/' },
+      title: titulo || '🎫 Precisa falar com a Hestia?',
+      description: texto || 'Escolhe abaixo do que se trata. Abre um formulário, '
+        + 'você escreve, e vai direto para ela.',
+      color: COR.roxo,
+      footer: { text: 'hestiafps.fun' },
+    }],
+    components: [{
+      type: 1,
+      components: [{
+        type: 3, custom_id: 'tk:escolher', placeholder: 'Do que se trata?',
+        min_values: 1, max_values: 1,
+        options: Object.entries(TIPOS).map(([valor, t]) => ({
+          label: t.nome, value: valor, emoji: { name: t.emoji },
+          description: DESCRICAO[valor],
+        })),
+      }],
+    }],
+    allowed_mentions: { parse: [] },
+  };
+}
+
+const DESCRICAO = {
+  feedback: 'uma ideia ou uma opinião sobre a live',
+  bug: 'algo quebrado no site ou no bot',
+  suporte: 'prêmio não chegou, dúvida, problema',
+  parceria: 'proposta de parceria ou divulgação',
+};
+
+// Lê a escolha da lista. Devolve o tipo escolhido, ou null se não for daqui.
+export function lerEscolha(interacao) {
+  if (interacao?.data?.custom_id !== 'tk:escolher') return null;
+  const valor = interacao?.data?.values?.[0];
+  return TIPOS[valor] ? valor : null;
+}
+
 // ------------------------------------------------------------------ fluxo
 
 // Guarda o ticket e devolve o que precisa ir para o canal de análise.
