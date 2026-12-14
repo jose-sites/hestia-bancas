@@ -22,7 +22,7 @@ import { abrirAoVivo } from './aovivo.js';
 import { estatisticas, palpiteDe } from './bolao.js';
 import { desvincular, gerarCodigo, twitchDe } from './vinculo.js';
 import {
-  TIPOS, abrirTicket, atualizarMensagem, cartaoDoTicket, decidirTicket,
+  TIPOS, lerEscolha, painelDeTickets, abrirTicket, atualizarMensagem, cartaoDoTicket, decidirTicket,
   formulario, lerBotao, lerFormulario, recado, recadoParaPessoa, ticketsVazio,
 } from './tickets.js';
 
@@ -135,6 +135,9 @@ export function listaDeComandos() {
         choices: [{ name: 'com IA', value: 'sim' }, { name: 'sem IA', value: 'nao' }],
       }],
     },
+    { name: 'painel', description: 'Põe neste canal o botão de abrir ticket', type: 1 },
+    { name: 'aquiosbolao', description: 'Os palpites do bolão passam a cair neste canal', type: 1 },
+    { name: 'aquiosavisos', description: 'Os avisos da live passam a cair neste canal', type: 1 },
     {
       name: 'tickets', description: 'Define os canais de análise e de aprovados', type: 1,
       options: [
@@ -209,6 +212,7 @@ const feito = (titulo, texto) => cartao({ titulo: '✅ ' + titulo, texto, cor: C
 const SO_DA_LIVE = new Set([
   'cargo', 'abrir', 'fechar', 'cancelar', 'pendentes', 'agendar', 'anunciar',
   'canal', 'obs', 'tickets', 'narracao', 'cargopremio',
+  'painel', 'aquiosbolao', 'aquiosavisos',
 ]);
 
 // Quem manda na live: tem que estar dentro do servidor configurado e ser
@@ -766,6 +770,12 @@ async function receberFormulario(state, interacao, opcoes) {
 
 // A Hestia tocou em aprovar ou recusar no canal de análise.
 async function decidirPeloBotao(state, interacao, opcoes) {
+  // A lista do painel vem como componente também: escolher abre o formulário.
+  const escolhido = lerEscolha(interacao);
+  if (escolhido) {
+    if (!state.tickets?.canalAnalise) return aviso('A Hestia ainda não ligou os tickets por aqui.');
+    return formulario(escolhido);
+  }
   const botao = lerBotao(interacao);
   if (!botao) return recado('Não conheço esse botão.', COR.lava);
   if (!mandaNaLive(state, interacao)) {
@@ -859,6 +869,28 @@ export async function responderInteracao(state, interacao, opcoes = {}) {
       const { erro } = desvincular(state, { discordId: usuario.id });
       if (erro) return aviso(erro);
       return feito('Vínculo desfeito', 'Sua conta da Twitch e esse Discord já não estão ligados.');
+    }
+    case 'painel': {
+      const canal = interacao?.channel_id;
+      if (!canal) return aviso('Não consegui ver em que canal você está.');
+      const r = await mandarNoCanal(canal, '', {
+        token: state.discord?.token, buscar: opcoes?.fetch, extra: painelDeTickets(state),
+      });
+      if (!r.ok) return aviso('Não consegui postar aqui: ' + (r.erro || r.status));
+      return feito('Painel posto', 'O botão está acima. Fixa a mensagem que ela fica à mão.');
+    }
+    // Sem digitar id: vale o canal onde o comando foi mandado. Pegar id de
+    // canal no celular é copiar número de dezenove dígitos na mão.
+    case 'aquiosbolao': {
+      const canal = interacao?.channel_id;
+      if (!state.bolao) return aviso('Não há bolão criado.');
+      state.bolao.canal = String(canal || '');
+      return feito('Pronto', 'Cada palpite enviado cai aqui, na hora.');
+    }
+    case 'aquiosavisos': {
+      state.discord ||= {};
+      state.discord.canalAvisos = String(interacao?.channel_id || '');
+      return feito('Pronto', 'Sorteio, pódio e resultado passam a cair aqui.');
     }
     case 'cargopremio': {
       state.vinculos ||= { porTwitch: {}, porDiscord: {}, pendentes: {}, cargoGanhador: '' };

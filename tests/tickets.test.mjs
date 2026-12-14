@@ -240,3 +240,78 @@ test('decidir um ticket que não existe não derruba nada', () => {
   const s = { tickets: { lista: [], proximo: 1 } };
   assert.match(decidirTicket(s, 'x', 'aprovado', 'u').erro, /não existe mais/);
 });
+
+// --------------------------------------------- painel de botão no canal
+
+const comandoAdmin = (nome) => ({
+  type: TIPO.COMANDO, guild_id: GUILDA, channel_id: 'c-tickets',
+  data: { name: nome }, member: { user: HESTIA, permissions: '8' },
+});
+
+test('/painel posta a lista de opções no canal', async () => {
+  const s = sala();
+  const buscar = rede();
+  const corpo = await corpoDe(await responderInteracao(s, comandoAdmin('painel'), { fetch: buscar }));
+  assert.match(corpo.data.embeds[0].title, /Painel posto/);
+
+  const posto = buscar.paraCanal('c-tickets')[0].corpo;
+  const lista = posto.components[0].components[0];
+  assert.equal(lista.type, 3, 'é uma lista de escolha, não um botão só');
+  assert.equal(lista.custom_id, 'tk:escolher');
+  assert.deepEqual(lista.options.map(o => o.value), ['feedback', 'bug', 'suporte', 'parceria']);
+  // Limites do Discord para lista: 25 opções, rótulo de 100, descrição de 100.
+  assert.ok(lista.options.length <= 25);
+  for (const o of lista.options) {
+    assert.ok(o.label.length <= 100 && (o.description || '').length <= 100);
+  }
+});
+
+test('escolher na lista abre o formulário daquele tipo', async () => {
+  const s = sala();
+  const corpo = await corpoDe(await responderInteracao(s, {
+    type: TIPO.BOTAO, guild_id: GUILDA, channel_id: 'c-tickets',
+    data: { custom_id: 'tk:escolher', component_type: 3, values: ['bug'] },
+    member: { user: PESSOA, permissions: '0' },
+  }, { fetch: rede() }));
+  assert.equal(corpo.type, RESPOSTA.MODAL);
+  assert.equal(corpo.data.custom_id, 'tk:novo:bug');
+});
+
+test('escolha inventada não vira formulário', async () => {
+  const s = sala();
+  const corpo = await corpoDe(await responderInteracao(s, {
+    type: TIPO.BOTAO, guild_id: GUILDA, channel_id: 'c1',
+    data: { custom_id: 'tk:escolher', component_type: 3, values: ['sei-la'] },
+    member: { user: PESSOA, permissions: '0' },
+  }, { fetch: rede() }));
+  assert.notEqual(corpo.type, RESPOSTA.MODAL);
+});
+
+test('/painel é só da administração', async () => {
+  const s = sala();
+  const buscar = rede();
+  const corpo = await corpoDe(await responderInteracao(s, {
+    type: TIPO.COMANDO, guild_id: GUILDA, channel_id: 'c-tickets',
+    data: { name: 'painel' }, member: { user: PESSOA, permissions: '0' },
+  }, { fetch: buscar }));
+  assert.match(corpo.data.embeds[0].description, /administração/);
+  assert.equal(buscar.paraCanal('c-tickets').length, 0);
+});
+
+test('os canais são ligados pelo canal onde o comando foi mandado', async () => {
+  // Sem digitar id: pegar id de canal no celular é copiar 19 dígitos na mão.
+  const s = sala();
+  s.bolao = { id: 'b1', titulo: 'B', lutas: [], palpites: {}, canal: '', aberto: true };
+  await responderInteracao(s, comandoAdmin('aquiosbolao'), { fetch: rede() });
+  assert.equal(s.bolao.canal, 'c-tickets');
+
+  await responderInteracao(s, comandoAdmin('aquiosavisos'), { fetch: rede() });
+  assert.equal(s.discord.canalAvisos, 'c-tickets');
+});
+
+test('ligar o canal do bolão sem bolão criado avisa em vez de gravar', async () => {
+  const s = sala();
+  s.bolao = null;
+  const corpo = await corpoDe(await responderInteracao(s, comandoAdmin('aquiosbolao'), { fetch: rede() }));
+  assert.match(corpo.data.embeds[0].description, /Não há bolão/);
+});
