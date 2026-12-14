@@ -321,16 +321,21 @@ test('o despertador faz a volta virar sem ninguém pedir', async () => {
   assert.equal(antes.fase, 'correndo');
 
   // Ninguém abre o site, ninguém manda comando. Só o despertador toca.
+  // Sem pausa entre as voltas a fase continua 'correndo', então o que prova
+  // que andou é a volta virar, não a fase mudar.
+  const voltaAntes = antes.volta;
   let guarda = 0;
-  while (storage.leEstado().dynamics.corrida.fase === 'correndo' && guarda++ < 50) {
+  while (storage.leEstado().dynamics.corrida?.volta === voltaAntes
+    && storage.leEstado().dynamics.phase === 'running' && guarda++ < 50) {
     const estado = storage.leEstado();
     estado.dynamics.corrida.fim = Date.now() - 1;
     storage.gravaEstado(estado);
     await sala.alarm();
   }
-  const depois = storage.leEstado().dynamics.corrida;
-  assert.notEqual(depois.fase, 'correndo', 'a fase não avançou sozinha');
-  assert.ok(alarme(), 'e remarca para a fase seguinte');
+  const depois = storage.leEstado().dynamics;
+  assert.ok(depois.corrida?.volta > voltaAntes || depois.phase === 'done',
+    'a volta não virou sozinha');
+  assert.ok(alarme() || depois.phase === 'done', 'e remarca para a fase seguinte');
 });
 
 test('o despertador leva a corrida até o pódio sozinho', async () => {
