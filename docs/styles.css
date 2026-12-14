@@ -339,3 +339,14 @@ body.obs .participant-details { display:none; }
 .bolao-barra { flex:1; height:.5rem; border-radius:.3rem; background:rgba(255,255,255,.08); overflow:hidden; }
 .bolao-barra span { display:block; height:100%; background:var(--roxo,#bd91ff); }
 @media (max-width:420px) { .bolao-luta { grid-template-columns:1.3rem 1fr 1fr; } .bolao-escolha { font-size:.9rem; } }
+
+
+/* O brilho atrás do título passa de propósito para fora da coluna, mas no
+   celular isso vazava da tela e dava rolagem lateral de 3px — o tipo de coisa
+   que faz a página tremer de lado no dedo. Clipa, sem tirar o efeito. */
+.hero { overflow-x: clip; }
+@media (max-width:680px) { .hero-copy::before { inset:.5rem 0 12% 0; } }
+
+/* O aviso de lista vazia ocupava uma coluna da grade e ficava meia-largura
+   torto no canto. Vazio ocupa a linha inteira. */
+.prize-list > .empty, .history > .empty { grid-column: 1 / -1; }

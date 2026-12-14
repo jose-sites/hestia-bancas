@@ -243,11 +243,38 @@ export function lerQuando(texto, agora = Date.now()) {
   const hora = Number(comData ? comData[4] : soHora[1]);
   const minuto = Number(comData ? comData[5] : soHora[2]);
   if (mes < 1 || mes > 12 || dia < 1 || dia > 31 || hora > 23 || minuto > 59) return null;
-  const quando = Date.UTC(ano, mes - 1, dia, hora + 3, minuto);
-  if (!Number.isFinite(quando)) return null;
-  // Só a hora, e ela já passou hoje: é para amanhã.
-  if (soHora && quando <= agora) return quando + 86400000;
-  return quando;
+  // 31/02 não existe, e Date.UTC transborda calado para 3 de março. Monta a
+  // data e confere que o dia que saiu é o dia que entrou — senão o sorteio ia
+  // para outra data sem ninguém ver.
+  const montar = (y) => {
+    const t = Date.UTC(y, mes - 1, dia, hora + 3, minuto);
+    if (!Number.isFinite(t)) return null;
+    const conferindo = new Date(t - 3 * 3600000);
+    const bate = conferindo.getUTCDate() === dia && conferindo.getUTCMonth() === mes - 1;
+    return bate ? t : null;
+  };
+
+  if (soHora) {
+    const t = montar(ano);
+    if (t === null) return null;
+    // A hora já passou hoje: é para amanhã.
+    return t <= agora ? t + 86400000 : t;
+  }
+
+  const esteAno = montar(ano);
+  // Ano escrito à mão manda, mesmo no passado: quem escreveu sabe o que quis.
+  if (comData[3]) return esteAno;
+
+  // Sem ano: vale a próxima vez que essa data acontece. Sem isto, "01/01
+  // 10:00" em dezembro agenda para o janeiro que passou e o sorteio nasce
+  // vencido. E 29/02 digitado em ano comum cai no próximo bissexto, em vez
+  // de ser recusado.
+  if (esteAno !== null && esteAno > agora) return esteAno;
+  for (let adiante = 1; adiante <= 8; adiante++) {
+    const t = montar(ano + adiante);
+    if (t !== null && t > agora) return t;
+  }
+  return esteAno;
 }
 
 // ------------------------------------------------------- cartões de leitura
